@@ -1,0 +1,196 @@
+#include "web_server.h"
+#include "config.h"
+#include "network_client.h"
+#include <WiFi.h>
+#include <ESPAsyncWebServer.h>
+
+static AsyncWebServer server(WEB_SERVER_PORT);
+
+// ── HTML page (inline to avoid SPIFFS dependency) ─────────────────────
+
+static const char HTML_HEAD[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDR Relay Bridge</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,sans-serif;background:#0d1117;color:#c9d1d9;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:20px}
+  .card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px;margin:12px 0;width:100%;max-width:480px}
+  h1{color:#58a6ff;font-size:1.4em;margin-bottom:8px}
+  h2{color:#8b949e;font-size:1em;margin-bottom:16px}
+  .status{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #21262d}
+  .status .label{color:#8b949e}
+  .status .value{font-weight:bold}
+  .on{color:#3fb950}.off{color:#f85149}.warn{color:#d29922}
+  .relay-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
+  .relay-row{display:flex;align-items:center;justify-content:space-between;background:#21262d;border-radius:6px;padding:10px 14px}
+  .relay-row .name{font-weight:bold}
+  .relay-row .state{padding:4px 10px;border-radius:4px;font-size:0.9em;font-weight:bold}
+  button{border:none;border-radius:6px;padding:8px 16px;font-weight:bold;cursor:pointer;transition:opacity .2s}
+  button:hover{opacity:.8}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .btn-on{background:#238636;color:#fff}
+  .btn-off{background:#da3633;color:#fff}
+  .btn-cmd{background:#30363d;color:#c9d1d9}
+  .actions{display:flex;gap:8px;margin-top:12px}
+  .actions button{flex:1}
+  .footer{color:#484f58;font-size:.8em;margin-top:auto;padding:16px}
+  .refresh{text-align:center}
+  .refresh a{color:#58a6ff}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>SDR Relay Bridge</h1>
+  <h2>USB HID → TCP Bridge</h2>
+  <div class="status"><span class="label">Remote</span><span class="value" id="addr">--</span></div>
+  <div class="status"><span class="label">TCP</span><span class="value" id="tcp">--</span></div>
+  <div class="status"><span class="label">Handshake</span><span class="value" id="hs">--</span></div>
+  <div class="status"><span class="label">Desired</span><span class="value" id="desired">0000</span></div>
+  <div class="status"><span class="label">Confirmed</span><span class="value" id="confirmed">0000</span></div>
+</div>
+<div class="card">
+  <h2>Relay State</h2>
+  <div class="relay-grid" id="relays"></div>
+</div>
+<div class="card">
+  <h2>Control</h2>
+  <div class="actions">
+    <button class="btn-on" onclick="cmd('ALLON')">All Relays On</button>
+    <button class="btn-off" onclick="cmd('ALLOFF')">All Relays Off</button>
+  </div>
+</div>
+<div class="footer refresh">
+  <span id="uptime">--</span> &middot; <a href="javascript:location.reload()">Refresh</a>
+</div>
+<script>
+function state(){
+  fetch('/api/state').then(r=>r.json()).then(d=>{
+    document.getElementById('addr').textContent = d.remote;
+    let tc = document.getElementById('tcp');
+    tc.textContent = d.tcpConnected ? 'Connected' : 'Disconnected';
+    tc.className = 'value ' + (d.tcpConnected ? 'on' : 'off');
+    let hs = document.getElementById('hs');
+    hs.textContent = d.handshake ? 'OK' : 'Not established';
+    hs.className = 'value ' + (d.handshake ? 'on' : 'warn');
+    document.getElementById('desired').textContent =
+      (d.desired&8?'1':'0')+(d.desired&4?'1':'0')+(d.desired&2?'1':'0')+(d.desired&1?'1':'0');
+    document.getElementById('confirmed').textContent = 
+      (d.confirmed&8?'1':'0')+(d.confirmed&4?'1':'0')+(d.confirmed&2?'1':'0')+(d.confirmed&1?'1':'0');
+    document.getElementById('uptime').textContent = d.uptime + 's';
+    let r = document.getElementById('relays');
+    r.innerHTML = d.relays.map((st,i)=>{
+      let name = i==0?'Relay 1 (PTT)':i==1?'Relay 2 (AMP)':i==2?'Relay 3 (Spare)':'Relay 4 (Spare)';
+      let cls = st?'on':'off';
+      return '<div class="relay-row"><span class="name">'+name+'</span><span class="state '+cls+'">'+(st?'ON':'OFF')+'</span></div>';
+    }).join('');
+  });
+}
+function cmd(c){
+  fetch('/api/cmd/'+c).then(r=>r.text()).then(t=>{
+    if(t==='OK') state();
+  });
+}
+setInterval(state,2000);
+state();
+</script>
+</body>
+</html>
+)rawliteral";
+
+// ── API endpoint data ─────────────────────────────────────────────────
+
+static unsigned long startTime = 0;
+
+static String buildStateJson()
+{
+    uint8_t desired  = networkGetDesiredBitmap();
+    uint8_t confirmed = networkGetConfirmedBitmap();
+    bool tc = networkIsConnected();
+    bool hs = handshakeComplete;
+
+    String json = "{";
+    json += "\"remote\":\"" + String(networkGetRemoteAddr()) + "\",";
+    json += "\"tcpConnected\":" + String(tc ? "true" : "false") + ",";
+    json += "\"handshake\":"   + String(hs ? "true" : "false") + ",";
+    json += "\"desired\":"     + String(desired) + ",";
+    json += "\"confirmed\":"   + String(confirmed) + ",";
+    json += "\"uptime\":"      + String((millis() - startTime) / 1000) + ",";
+    json += "\"relays\":[";
+    for (int i = 0; i < 4; i++) {
+        json += String((confirmed >> i) & 1);
+        if (i < 3) json += ",";
+    }
+    json += "]}";
+    return json;
+}
+
+// ── Initialise ─────────────────────────────────────────────────────────
+
+void webServerInit()
+{
+    startTime = millis();
+
+    // Main status page
+    server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "text/html", HTML_HEAD);
+    });
+
+    // JSON state API
+    server.on("/api/state", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", buildStateJson());
+    });
+
+    // Manual relay control API
+    server.on("^\\/api\\/cmd\\/(.+)$", HTTP_GET, [](AsyncWebServerRequest* request) {
+        String cmd = request->pathArg(0);
+        bool ok = false;
+
+        if (cmd == "ALLON") {
+            ok = networkPushEvent(EVENT_ALL, 0, 1);
+        } else if (cmd == "ALLOFF") {
+            ok = networkPushEvent(EVENT_ALL, 0, 0);
+        } else if (cmd == "R1ON") {
+            ok = networkPushEvent(EVENT_SET_RELAY, 1, 1);
+        } else if (cmd == "R1OFF") {
+            ok = networkPushEvent(EVENT_SET_RELAY, 1, 0);
+        } else if (cmd == "R2ON") {
+            ok = networkPushEvent(EVENT_SET_RELAY, 2, 1);
+        } else if (cmd == "R2OFF") {
+            ok = networkPushEvent(EVENT_SET_RELAY, 2, 0);
+        } else if (cmd == "R3ON") {
+            ok = networkPushEvent(EVENT_SET_RELAY, 3, 1);
+        } else if (cmd == "R3OFF") {
+            ok = networkPushEvent(EVENT_SET_RELAY, 3, 0);
+        } else if (cmd == "R4ON") {
+            ok = networkPushEvent(EVENT_SET_RELAY, 4, 1);
+        } else if (cmd == "R4OFF") {
+            ok = networkPushEvent(EVENT_SET_RELAY, 4, 0);
+        } else {
+            request->send(400, "text/plain", "ERR UNKNOWN_CMD");
+            return;
+        }
+
+        if (ok) {
+            request->send(200, "text/plain", "OK");
+        } else {
+            request->send(503, "text/plain", "ERR QUEUE_FULL");
+        }
+    });
+
+    // Not found handler
+    server.onNotFound([](AsyncWebServerRequest* request) {
+        request->send(404, "text/plain", "Not found");
+    });
+}
+
+void webServerStart()
+{
+    server.begin();
+    if (SERIAL_DEBUG) {
+        Serial.printf("Web server started on port %u\n", WEB_SERVER_PORT);
+    }
+}

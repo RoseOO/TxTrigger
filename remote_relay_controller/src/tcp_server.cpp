@@ -1,0 +1,289 @@
+#include "tcp_server.h"
+#include "config.h"
+#include "protocol.h"
+#include "relay_controller.h"
+#include <WiFi.h>
+#include <WiFiClient.h>
+#include <WiFiServer.h>
+#include <ETH.h>
+
+// ── Public state ───────────────────────────────────────────────────────
+
+bool clientConnected = false;
+char clientAddrStr[16] = {0};
+
+// ── Internal state ─────────────────────────────────────────────────────
+
+static WiFiServer tcpServer(TCP_PORT);
+static WiFiClient activeClient;
+static uint32_t lastActivityMs = 0;
+static bool failsafeTriggered = false;
+
+// ── Fail-safe tracking ─────────────────────────────────────────────────
+
+void failsafeActivity()
+{
+    lastActivityMs = millis();
+}
+
+bool failsafeCheck()
+{
+    // Check if client is connected
+    if (!clientConnected || !activeClient.connected()) {
+        return false;
+    }
+
+    // Check if network has link (Ethernet or Wi-Fi depending on config)
+    if (strcmp(NETWORK_TYPE, "ethernet") == 0) {
+        if (!ETH.linkUp()) {
+            return false;
+        }
+    } else {
+        if (WiFi.status() != WL_CONNECTED) {
+            return false;
+        }
+    }
+
+    // Check heartbeat/activity timeout
+    if (millis() - lastActivityMs > FAILSAFE_TIMEOUT_MS) {
+        if (SERIAL_DEBUG && !failsafeTriggered) {
+            Serial.println("FAILSAFE: heartbeat timeout — forcing all relays off");
+        }
+        return false;
+    }
+
+    return true;
+}
+
+// ── Process a single client ────────────────────────────────────────────
+
+static void handleClient(WiFiClient& client)
+{
+    static char lineBuf[MAX_COMMAND_LENGTH + 1];
+    static size_t lineIdx = 0;
+
+    while (client.available() > 0) {
+        char c = client.read();
+
+        if (c == '\n') {
+            // Strip trailing \r
+            if (lineIdx > 0 && lineBuf[lineIdx - 1] == '\r') {
+                lineIdx--;
+            }
+            lineBuf[lineIdx] = '\0';
+
+            if (lineIdx > 0) {
+                // Update activity timestamp for any received data
+                failsafeActivity();
+
+                if (SERIAL_DEBUG) {
+                    Serial.printf("RX: %s\n", lineBuf);
+                }
+
+                // Parse the command
+                ParsedCommand cmd = protocolParseLine(lineBuf);
+
+                if (!cmd.valid) {
+                    // Determine the specific error
+                    const char* err = RSP_ERR_CMD;
+                    // Refine: check for relay number out of range on SET
+                    if (cmd.cmd == PCMD_SET) {
+                        err = RSP_ERR_RELAY;
+                    }
+                    char resp[MAX_RESPONSE_LENGTH + 1];
+                    int len = protocolBuildError(resp, sizeof(resp), err);
+                    client.write((const uint8_t*)resp, len);
+                } else {
+                    char resp[MAX_RESPONSE_LENGTH + 1];
+                    int len = 0;
+
+                    switch (cmd.cmd) {
+                    case PCMD_HELLO: {
+                        len = protocolBuildOk(resp, sizeof(resp));
+                        break;
+                    }
+                    case PCMD_SET: {
+                        uint8_t relay = cmd.param1;
+                        uint8_t state = cmd.param2;
+                        uint8_t newBitmap = relayBitmap;
+
+                        if (state) {
+                            newBitmap |= (1 << (relay - 1));
+                        } else {
+                            newBitmap &= ~(1 << (relay - 1));
+                        }
+
+                        if (applyRelayBitmap(newBitmap)) {
+                            len = protocolBuildState(resp, sizeof(resp), relayBitmap);
+                        } else {
+                            len = protocolBuildError(resp, sizeof(resp), "I2C");
+                        }
+                        break;
+                    }
+                    case PCMD_ALL: {
+                        uint8_t newBitmap = cmd.param1 ? 0x0F : 0x00;
+                        if (applyRelayBitmap(newBitmap)) {
+                            len = protocolBuildState(resp, sizeof(resp), relayBitmap);
+                        } else {
+                            len = protocolBuildError(resp, sizeof(resp), "I2C");
+                        }
+                        break;
+                    }
+                    case PCMD_STATE: {
+                        len = protocolBuildState(resp, sizeof(resp), relayBitmap);
+                        break;
+                    }
+                    case PCMD_PING: {
+                        len = protocolBuildPong(resp, sizeof(resp));
+                        break;
+                    }
+                    case PCMD_BITMAP: {
+                        uint8_t newBitmap = cmd.param1 & 0x0F;
+                        if (applyRelayBitmap(newBitmap)) {
+                            len = protocolBuildState(resp, sizeof(resp), relayBitmap);
+                        } else {
+                            len = protocolBuildError(resp, sizeof(resp), "I2C");
+                        }
+                        break;
+                    }
+                    default: {
+                        len = protocolBuildError(resp, sizeof(resp), "INVALID_COMMAND");
+                        break;
+                    }
+                    }
+
+                    client.write((const uint8_t*)resp, len);
+                    if (SERIAL_DEBUG) {
+                        resp[len] = '\0';
+                        Serial.printf("TX: %s", resp);
+                    }
+                }
+            }
+
+            lineIdx = 0;
+        } else if (lineIdx < MAX_COMMAND_LENGTH - 1) {
+            lineBuf[lineIdx++] = c;
+        }
+        // Silently discard bytes beyond MAX_COMMAND_LENGTH
+    }
+}
+
+// ── Disconnect client (with fail-safe relay off) ───────────────────────
+
+static void disconnectClient()
+{
+    if (SERIAL_DEBUG) Serial.println("Client disconnected — forcing all relays off");
+    relayAllOff();
+    activeClient.stop();
+    clientConnected = false;
+    clientAddrStr[0] = '\0';
+}
+
+// ── LED indicators ─────────────────────────────────────────────────────
+
+static void updateLeds()
+{
+    if (!clientConnected) {
+        // Slow flash: waiting for client
+        static uint32_t lastToggle = 0;
+        if (millis() - lastToggle >= 1000) {
+            lastToggle = millis();
+            static bool state = false;
+            state = !state;
+            digitalWrite(LED_PIN_STATUS, state ? HIGH : LOW);
+        }
+        digitalWrite(LED_PIN_ACTIVITY, LOW);
+    } else if (failsafeTriggered) {
+        // Fast flash: heartbeat timeout or I²C error
+        static uint32_t lastToggle = 0;
+        if (millis() - lastToggle >= 200) {
+            lastToggle = millis();
+            static bool state = false;
+            state = !state;
+            digitalWrite(LED_PIN_STATUS, state ? HIGH : LOW);
+            digitalWrite(LED_PIN_ACTIVITY, state ? HIGH : LOW);
+        }
+    } else {
+        // Solid: client connected and healthy
+        digitalWrite(LED_PIN_STATUS, HIGH);
+        digitalWrite(LED_PIN_ACTIVITY, LOW);
+    }
+}
+
+// ── TCP server task ────────────────────────────────────────────────────
+
+void tcpServerTask(void* pvParameters)
+{
+    pinMode(LED_PIN_STATUS, OUTPUT);
+    pinMode(LED_PIN_ACTIVITY, OUTPUT);
+    digitalWrite(LED_PIN_STATUS, LOW);
+    digitalWrite(LED_PIN_ACTIVITY, LOW);
+
+    tcpServer.begin(TCP_PORT);
+    tcpServer.setNoDelay(true);
+
+    if (SERIAL_DEBUG) {
+        Serial.printf("TCP server listening on port %u\n", TCP_PORT);
+    }
+
+    failsafeActivity();
+    failsafeTriggered = false;
+
+    while (true) {
+        updateLeds();
+
+        // Accept new client if none is active
+        if (!clientConnected) {
+            WiFiClient newClient = tcpServer.accept();
+            if (newClient) {
+                if (MAX_TCP_CLIENTS == 1) {
+                    // Only one client allowed; we have none, so accept
+                    activeClient = newClient;
+                    activeClient.setNoDelay(true);
+                    activeClient.setTimeout(500);
+                    clientConnected = true;
+                    failsafeActivity();
+                    failsafeTriggered = false;
+
+                    IPAddress addr = activeClient.remoteIP();
+                    snprintf(clientAddrStr, sizeof(clientAddrStr), "%s",
+                             addr.toString().c_str());
+
+                    if (SERIAL_DEBUG) {
+                        Serial.printf("Client connected: %s\n", clientAddrStr);
+                    }
+                } else {
+                    // Multi-client mode not implemented; reject
+                    char err[MAX_RESPONSE_LENGTH + 1];
+                    int len = protocolBuildError(err, sizeof(err), "BUSY");
+                    newClient.write((const uint8_t*)err, len);
+                    newClient.stop();
+                }
+            }
+        }
+
+        // Handle active client
+        if (clientConnected) {
+            if (activeClient.connected()) {
+                handleClient(activeClient);
+            } else {
+                disconnectClient();
+            }
+        }
+
+        // Fail-safe check (relays off if conditions violated)
+        if (!failsafeCheck()) {
+            if (!failsafeTriggered) {
+                relayAllOff();
+                failsafeTriggered = true;
+                if (SERIAL_DEBUG) {
+                    Serial.println("FAILSAFE: force all relays off");
+                }
+            }
+        } else {
+            failsafeTriggered = false;
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(FAILSAFE_CHECK_INTERVAL_MS));
+    }
+}

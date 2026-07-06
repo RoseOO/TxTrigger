@@ -1,0 +1,28 @@
+// TCP server that accepts one client connection, receives relay commands,
+// and orchestrates relay control with fail-safe behaviour.
+//
+// Fail-safe conditions:
+//   - Client disconnects → force all relays off
+//   - Heartbeat timeout (FAILSAFE_TIMEOUT_MS) → force all relays off
+//   - Network link lost → force all relays off
+#pragma once
+#include <Arduino.h>
+
+// ── Public state ───────────────────────────────────────────────────────
+
+extern bool clientConnected;
+extern char clientAddrStr[16];
+
+// ── Task entry point ───────────────────────────────────────────────────
+
+// Main TCP server task
+void tcpServerTask(void* pvParameters);
+
+// ── Fail-safe check ────────────────────────────────────────────────────
+
+// Returns true if the system is in a safe state (relays off when needed)
+// This is called by the fail-safe watchdog task.
+bool failsafeCheck();
+
+// Resets the heartbeat/activity timestamp (call when valid command received)
+void failsafeActivity();

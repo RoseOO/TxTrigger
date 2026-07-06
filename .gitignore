@@ -1,0 +1,48 @@
+# PlatformIO build output
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Compiled files
+*.o
+*.lo
+*.obj
+*.a
+*.so
+*.dll
+
+# ESP-IDF / Arduino build artefacts
+build/
+sdkconfig
+sdkconfig.old
+dependencies.lock
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# PlatformIO
+.clang_complete
+.gcc-flags.json
+
+# Upload artefacts
+*.bin
+*.elf
+*.hex
+*.map
+*.lst
+*.dump
+
+# Debug
+*.log
+
+# Local configuration overrides (keep template in config.h)
+src/config_local.h
+
+# Dependency lockfiles
+platformio.lock
