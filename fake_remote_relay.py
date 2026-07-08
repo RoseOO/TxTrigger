@@ -109,11 +109,11 @@ def handle_line(line, addr):
         print(f"   TOT set to {tot_seconds}s")
         if tot_remaining > 0:
             return f"TOT {tot_remaining}\n"
-        return "TOT INF\n" if tot_seconds == 0 else f"TOT {tot_seconds}\n"
+        return "TOT INF\n"
     elif cmd == "TOT?":
         if tot_remaining > 0:
             return f"TOT {tot_remaining}\n"
-        return "TOT INF\n" if tot_seconds == 0 else f"TOT {tot_seconds}\n"
+        return "TOT INF\n"
     else:
         return "ERR INVALID_COMMAND\n"
 
