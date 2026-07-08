@@ -355,12 +355,12 @@ static void updateLed()
     bool anyRelayOn = (confirmedRelayBitmap != 0x00);
 
     if (!usbMounted) {
-        // USB HID not enumerated yet — rapid alternating amber/magenta
-        ledInterval = 120;
+        // Not yet connected to USB host — slow amber
+        ledInterval = 1000;
         if (now - lastLedMs >= ledInterval) {
             lastLedMs = now;
             ledPhase = !ledPhase;
-            setLed(ledPhase ? LED_MAGENTA : LED_OFF);
+            setLed(ledPhase ? LED_AMBER : LED_OFF);
         }
     } else if (!networkReady) {
         // Booting / Wi-Fi connecting: slow flashing amber
