@@ -11,6 +11,8 @@
 
 static bool usbMnt = false;
 
+void sendHidStateToHost(uint8_t) { /* no Input report in descriptor */ }
+
 // Custom HID device implementing dcttech relay protocol
 class VUsbRelay : public USBHIDDevice {
 public:

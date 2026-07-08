@@ -4,9 +4,6 @@
 #include "usb_hid_relay.h"
 #include "web_server.h"
 #include <WiFi.h>
-
-// Trigger HID input report to host (defined in main.cpp)
-extern void sendHidStateToHost(uint8_t bitmap);
 #include <WiFiClient.h>
 #include <ESPmDNS.h>
 #include <Adafruit_NeoPixel.h>
@@ -267,11 +264,7 @@ static void processQueue()
         char resp[MAX_RESPONSE_LENGTH + 1];
         if (readLine(resp, sizeof(resp), 1000)) {
             webServerLogRemoteResponse(resp);
-            uint8_t oldBm = confirmedRelayBitmap;
             if (protocolParseState(resp, &confirmedRelayBitmap)) {
-                if (confirmedRelayBitmap != oldBm) {
-                    sendHidStateToHost(confirmedRelayBitmap);
-                }
                 if (SERIAL_DEBUG) {
                     Serial.printf("Remote state confirmed: %s", resp);
                 }
