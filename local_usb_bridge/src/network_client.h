@@ -33,6 +33,7 @@ uint8_t networkGetConfirmedBitmap();
 const char* networkGetRemoteAddr();
 uint32_t networkGetTotRemaining();
 bool networkIsTotInfinite();
+uint32_t networkGetTotSet();
 
 // Send a TOT command to the remote
 void networkSendTot(uint32_t seconds);

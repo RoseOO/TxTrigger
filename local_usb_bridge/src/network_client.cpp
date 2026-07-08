@@ -18,6 +18,7 @@ char    remoteAddrStr[16]    = {0};
 uint16_t remotePort          = REMOTE_PORT;
 uint32_t totRemaining         = 0;
 bool     totInfinite          = (TOT_SECONDS == 0);
+uint32_t totSetSecs           = TOT_SECONDS;
 
 // ── Internal state ─────────────────────────────────────────────────────
 
@@ -58,17 +59,22 @@ uint8_t networkGetConfirmedBitmap() { return confirmedRelayBitmap; }
 const char* networkGetRemoteAddr() { return remoteAddrStr; }
 uint32_t networkGetTotRemaining() { return totRemaining; }
 bool networkIsTotInfinite()       { return totInfinite; }
+uint32_t networkGetTotSet()       { return totSetSecs; }
 
 void networkSendTot(uint32_t seconds)
 {
+    totSetSecs = seconds;
+    totInfinite = (seconds == 0);
     if (!tcpConnected || !tcpClient.connected()) return;
     char cmd[MAX_COMMAND_LENGTH + 1];
     int len = protocolBuildTot(cmd, sizeof(cmd), seconds);
     sendLine(cmd, len);
-    // Read response
     char resp[MAX_RESPONSE_LENGTH + 1];
     if (readLine(resp, sizeof(resp), 1000)) {
         protocolParseTot(resp, &totRemaining, &totInfinite);
+    }
+    if (seconds > 0 && confirmedRelayBitmap) {
+        totRemaining = seconds;
     }
 }
 
@@ -331,6 +337,12 @@ static void checkHeartbeat()
                             desiredRelayBitmap = confirmedRelayBitmap;
                             if (SERIAL_DEBUG) Serial.printf("Synced: %s", resp);
                         }
+                        // TOT expiry flash: was counting, now all off
+                        if (totWasCountingDown && confirmedRelayBitmap == 0) {
+                            totExpired = true;
+                            totExpiredMs = millis();
+                            totWasCountingDown = false;
+                        }
                     }
                 }
             }
@@ -356,6 +368,7 @@ static uint32_t lastLedFlashMs = 0;
 static bool     ledPhase = false;
 static bool     totExpired     = false;
 static uint32_t totExpiredMs   = 0;
+static bool     totWasCountingDown = false;
 
 void networkLedBoot()
 {
@@ -399,13 +412,15 @@ static void updateLed()
 {
     bool anyRelayOn = (confirmedRelayBitmap != 0x00);
 
-    // Detect TOT expiry: was counting down, now at 0 with all relays off
-    static uint32_t prevTot = 0;
-    if (prevTot > 0 && totRemaining == 0 && !anyRelayOn && !totInfinite) {
-        totExpired = true;
-        totExpiredMs = millis();
+    // Track whether TOT is actively counting down
+    if (totRemaining > 0 && !totInfinite) totWasCountingDown = true;
+
+    // Local TOT countdown — decrement every second when relays are ON
+    static uint32_t lastTotTick = 0;
+    if (anyRelayOn && totRemaining > 0 && !totInfinite && millis() - lastTotTick >= 1000) {
+        lastTotTick = millis();
+        totRemaining--;
     }
-    prevTot = totRemaining;
 
     // TOT expiry flash: rapidly flash green for 2 seconds
     if (totExpired) {

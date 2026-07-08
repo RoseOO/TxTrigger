@@ -133,8 +133,10 @@ function state(){
     document.getElementById('lockout').className = 'value '+(d.lockout?'off':'on');
     document.getElementById('resetCard').style.display = d.lockout?'block':'none';
     let totEl = document.getElementById('tot');
-    if(d.totInfinite){ totEl.textContent = 'INF'; totEl.className = 'value on'; }
-    else { totEl.textContent = d.totRemaining+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
+    let totEl = document.getElementById('tot');
+    if(d.totInfinite && d.totSet==0){ totEl.textContent = 'INF'; totEl.className = 'value on'; }
+    else if(d.totRemaining>0){ totEl.textContent = d.totRemaining+'s / '+d.totSet+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
+    else { totEl.textContent = '0s / '+d.totSet+'s'; totEl.className = 'value on'; }
     document.getElementById('uptime').textContent = d.uptime + 's';
     let r = document.getElementById('relays');
     r.innerHTML = d.relays.map((st,i)=>{
@@ -193,6 +195,7 @@ static String buildStateJson()
     json += "\"desired\":"     + String(desired) + ",";
     json += "\"confirmed\":"   + String(confirmed) + ",";
     json += "\"lockout\":"    + String(isUsbLockedOut() ? "true" : "false") + ",";
+    json += "\"totSet\":"     + String(networkGetTotSet()) + ",";
     json += "\"totRemaining\":" + String(networkGetTotRemaining()) + ",";
     json += "\"totInfinite\":" + String(networkIsTotInfinite() ? "true" : "false") + ",";
     json += "\"uptime\":"      + String((millis() - startTime) / 1000) + ",";
