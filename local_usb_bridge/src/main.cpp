@@ -117,16 +117,18 @@ void loop()
 
 extern "C" void tud_umount_cb(void)
 {
-    if (millis() - bootTime < 5000) return;  // grace period for enumeration
-    if (usbLockout) return;                    // already locked out
+    if (millis() - bootTime < 5000) return;
+    if (usbLockout) return;
 
     desiredRelayBitmap = 0x00;
     networkPushEvent(EVENT_ALL, 0, 0);
     usbMnt = false;
-    usbLockout = true;
+    if (ENABLE_USB_LOCKOUT) {
+        usbLockout = true;
+        networkSetUsbLockedOut(true);
+    }
     networkSetUsbMounted(false);
-    networkSetUsbLockedOut(true);
-    webServerLogHidCommand("!!! USB DISCONNECTED — lockout, relays off");
+    webServerLogHidCommand(ENABLE_USB_LOCKOUT ? "!!! USB DISCONNECTED — lockout, relays off" : "!!! USB DISCONNECTED — relays off");
 }
 
 // Called from web UI reset button

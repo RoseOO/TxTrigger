@@ -48,9 +48,9 @@ static uint32_t TOT_SECONDS = 300;
 
 // ── Fail-safe Behaviour ────────────────────────────────────────────────
 
-// If true, restore the last desired relay bitmap after reconnection
-// DEFAULT: false — requires a new HID command before any relay turns on
-static bool RESTORE_ON_RECONNECT = false;
+// If true, USB disconnect triggers lockout (relays off, manual reset required)
+// Set to false to disable lockout — relay control resumes on reconnect
+static bool ENABLE_USB_LOCKOUT = true;
 
 // ── Debug Configuration ────────────────────────────────────────────────
 
