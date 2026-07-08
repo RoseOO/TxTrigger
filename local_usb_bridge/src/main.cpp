@@ -81,10 +81,9 @@ static bool initUsbHid()
     USB.serialNumber(USB_DEVICE_SERIAL);
 
     relay = new VUsbRelay();
-    if (!relay || !relay->begin()) { Serial.println("FATAL: HID init"); return false; }
+    if (!relay || !relay->begin()) { if (SERIAL_DEBUG) Serial.println("FATAL: HID init"); return false; }
     USB.begin();
-    Serial.printf("USB HID %04X:%04X started\n", USB_DEVICE_VID, USB_DEVICE_PID);
-    // Mark USB as mounted — SDR Console will read state soon
+    if (SERIAL_DEBUG) Serial.printf("USB HID %04X:%04X started\n", USB_DEVICE_VID, USB_DEVICE_PID);
     usbMnt = true;
     networkSetUsbMounted(true);
     return true;
@@ -93,14 +92,16 @@ static bool initUsbHid()
 void setup()
 {
     Serial.begin(115200);
-    delay(500);
-    Serial.println("\n=== SDR USB HID Bridge ===");
+    if (SERIAL_DEBUG) {
+        delay(500);
+        Serial.println("\n=== SDR USB HID Bridge ===");
+    }
     if (!initUsbHid()) { while(1) delay(1000); }
 
     networkLedBoot();
     xTaskCreatePinnedToCore(networkTask, "Net", 8192, nullptr, 2, nullptr, 1);
     webServerInit(); webServerStart();
-    Serial.println("Ready");
+    if (SERIAL_DEBUG) Serial.println("Ready");
 }
 
 void loop()
