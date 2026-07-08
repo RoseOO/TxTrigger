@@ -28,6 +28,11 @@ static uint32_t lastHeartbeatMs = 0;
 static uint32_t lastReconnectMs = 0;
 static bool networkReady = false;
 
+// TOT state used by both heartbeat and LED
+static bool totWasCountingDown = false;
+static bool totExpired         = false;
+static uint32_t totExpiredMs   = 0;
+
 // ── Forward declarations ───────────────────────────────────────────────
 
 static bool connectToRemote();
@@ -366,9 +371,6 @@ static bool     usbMounted  = false;
 static bool     usbLockedOut = false;
 static uint32_t lastLedFlashMs = 0;
 static bool     ledPhase = false;
-static bool     totExpired     = false;
-static uint32_t totExpiredMs   = 0;
-static bool     totWasCountingDown = false;
 
 void networkLedBoot()
 {
