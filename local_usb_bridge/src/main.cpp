@@ -110,7 +110,8 @@ void setup()
 
 void loop()
 {
-    delay(500);
+    delay(100);
+    yield();
 }
 
 // ── USB disconnect fail-safe — lockout until manual reset ───────────
@@ -119,16 +120,15 @@ extern "C" void tud_umount_cb(void)
 {
     if (millis() - bootTime < 5000) return;
     if (usbLockout) return;
+    if (!ENABLE_USB_LOCKOUT) return;  // disabled — do nothing
 
     desiredRelayBitmap = 0x00;
     networkPushEvent(EVENT_ALL, 0, 0);
     usbMnt = false;
-    if (ENABLE_USB_LOCKOUT) {
-        usbLockout = true;
-        networkSetUsbLockedOut(true);
-    }
+    usbLockout = true;
     networkSetUsbMounted(false);
-    webServerLogHidCommand(ENABLE_USB_LOCKOUT ? "!!! USB DISCONNECTED — lockout, relays off" : "!!! USB DISCONNECTED — relays off");
+    networkSetUsbLockedOut(true);
+    webServerLogHidCommand("!!! USB DISCONNECTED — lockout, relays off");
 }
 
 // Called from web UI reset button
