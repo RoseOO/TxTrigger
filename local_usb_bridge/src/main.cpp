@@ -21,8 +21,9 @@ public:
         return sizeof(HID_REPORT_DESCRIPTOR);
     }
     uint16_t _onGetFeature(uint8_t, uint8_t* buf, uint16_t len) override {
+        if (!usbMnt) { usbMnt = true; networkSetUsbMounted(true); }
         memset(buf, 0, len);
-        if (len > 7) buf[7] = networkGetDesiredBitmap();  // immediate state for SDR Console
+        if (len > 7) buf[7] = networkGetDesiredBitmap();
         return len;
     }
     void _onSetFeature(uint8_t rid, const uint8_t* buf, uint16_t len) override {
@@ -75,6 +76,9 @@ static bool initUsbHid()
     if (!relay || !relay->begin()) { Serial.println("FATAL: HID init"); return false; }
     USB.begin();
     Serial.printf("USB HID %04X:%04X started\n", USB_DEVICE_VID, USB_DEVICE_PID);
+    // Mark USB as mounted — SDR Console will read state soon
+    usbMnt = true;
+    networkSetUsbMounted(true);
     return true;
 }
 
