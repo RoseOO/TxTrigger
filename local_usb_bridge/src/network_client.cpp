@@ -343,21 +343,14 @@ static void checkHeartbeat()
             len = protocolBuildStateQuery(cmd, sizeof(cmd));
             if (sendLine(cmd, len)) {
                 if (readLine(resp, sizeof(resp), 500)) {
-                    if (protocolParseState(resp, &confirmedRelayBitmap)) {
+                        if (protocolParseState(resp, &confirmedRelayBitmap)) {
                         if (desiredRelayBitmap != confirmedRelayBitmap) {
                             desiredRelayBitmap = confirmedRelayBitmap;
                             if (SERIAL_DEBUG) Serial.printf("Synced: %s", resp);
                         }
-                        // Start countdown if relays just turned ON
                         if (confirmedRelayBitmap && totSetSecs > 0 && totRemaining == 0) {
                             totRemaining = totSetSecs;
                             totInfinite = false;
-                        }
-                        // TOT expiry flash: was counting, now all off
-                        if (totWasCountingDown && confirmedRelayBitmap == 0) {
-                            totExpired = true;
-                            totExpiredMs = millis();
-                            totWasCountingDown = false;
                         }
                     }
                 }
@@ -430,9 +423,13 @@ static void updateLed()
     static uint32_t lastTotTick = 0;
     if (!anyRelayOn && wasRelayOn) {
         // All relays turned OFF — stop and reset TOT
+        // But first: was this a TOT expiry? (local countdown was running)
+        if (totWasCountingDown) {
+            totExpired = true;
+            totExpiredMs = millis();
+        }
         totRemaining = 0;
         totWasCountingDown = false;
-        totExpired = false;
     }
     if (anyRelayOn && !wasRelayOn && totSetSecs > 0) {
         // Relays just turned ON — start TOT countdown
