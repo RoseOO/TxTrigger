@@ -9,6 +9,8 @@
 #define CMD_PING   "PING"
 #define CMD_PONG   "PONG"
 #define CMD_BITMAP "BITMAP"
+#define CMD_TOT    "TOT"
+#define CMD_TOTQ   "TOT?"
 #define CMD_OK     "OK"
 
 #define RSP_OK              "OK"
@@ -31,14 +33,17 @@ enum ProtocolCmd {
     PCMD_STATE,
     PCMD_PING,
     PCMD_BITMAP,
+    PCMD_TOT,
+    PCMD_TOTQ,
     PCMD_UNKNOWN,
 };
 
 // Parsed command with parameters
 struct ParsedCommand {
     ProtocolCmd cmd;
-    uint8_t param1;   // relay number or state, depending on command
-    uint8_t param2;   // state for SET, or bitmap value for BITMAP
+    uint8_t  param1;
+    uint8_t  param2;
+    uint32_t totVal;   // timeout seconds for PCMD_TOT
     bool valid;
 };
 
@@ -60,3 +65,6 @@ int protocolBuildPong(char* out, size_t outSize);
 
 // Build "ERR <message>\n"
 int protocolBuildError(char* out, size_t outSize, const char* errMsg);
+
+// Build "TOT <remaining>\n" or "TOT INF\n"
+int protocolBuildTot(char* out, size_t outSize, uint32_t remaining, bool infinite);

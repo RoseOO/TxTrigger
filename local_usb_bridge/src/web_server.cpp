@@ -177,6 +177,9 @@ static String buildStateJson()
     json += "\"desired\":"     + String(desired) + ",";
     json += "\"confirmed\":"   + String(confirmed) + ",";
     json += "\"lockout\":"    + String(isUsbLockedOut() ? "true" : "false") + ",";
+    json += "\"totSet\":"     + String(TOT_SECONDS) + ",";
+    json += "\"totRemaining\":" + String(networkGetTotRemaining()) + ",";
+    json += "\"totInfinite\":" + String(networkIsTotInfinite() ? "true" : "false") + ",";
     json += "\"uptime\":"      + String((millis() - startTime) / 1000) + ",";
     json += "\"names\":[";
     for (int i = 0; i < 4; i++) {

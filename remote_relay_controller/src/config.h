@@ -50,6 +50,11 @@ static uint32_t FAILSAFE_TIMEOUT_MS = 3000;
 // Interval at which the fail-safe task checks conditions (ms)
 static uint32_t FAILSAFE_CHECK_INTERVAL_MS = 100;
 
+// ── Time-Out Timer (TOT) ──────────────────────────────────────────────
+
+// Maximum seconds relays can stay ON. 0 = infinite.
+static uint32_t TOT_SECONDS = 300;
+
 // ── Debug Configuration ────────────────────────────────────────────────
 
 static bool SERIAL_DEBUG = true;

@@ -111,6 +111,8 @@ static String buildStateJson()
     json += "\"clientAddr\":\"" + String(clientAddrStr) + "\",";
     json += "\"bitmap\":" + String(bm) + ",";
     json += "\"failsafe\":" + String(failsafeCheck() ? "true" : "false") + ",";
+    json += "\"totSet\":" + String(totSetSeconds) + ",";
+    json += "\"totRemaining\":" + String(totRemaining) + ",";
     json += "\"uptime\":" + String((millis() - startTime) / 1000) + ",";
     json += "\"relays\":[";
     for (int i = 0; i < 4; i++) {
@@ -168,6 +170,15 @@ void webServerInit()
             cmd = request->getParam("c")->value();
         }
         handleRelayCmd(cmd, request);
+    });
+
+    // TOT: set timeout seconds
+    server.on("/api/tot", HTTP_GET, [](AsyncWebServerRequest* request) {
+        if (request->hasParam("v")) {
+            int v = request->getParam("v")->value().toInt();
+            if (v >= 0) { totSetSecondsVal((uint32_t)v); request->send(200, "text/plain", "OK"); return; }
+        }
+        request->send(400, "text/plain", "ERR");
     });
 
     server.onNotFound([](AsyncWebServerRequest* request) {

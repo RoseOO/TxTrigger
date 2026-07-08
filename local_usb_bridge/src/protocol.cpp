@@ -81,3 +81,28 @@ bool protocolIsError(const char* line)
 {
     return startsWith(line, "ERR ");
 }
+
+int protocolBuildTot(char* out, size_t outSize, uint32_t seconds)
+{
+    if (seconds == 0)
+        return snprintf(out, outSize, "TOT INF\n");
+    else
+        return snprintf(out, outSize, "TOT %u\n", seconds);
+}
+
+bool protocolParseTot(const char* line, uint32_t* remaining, bool* infinite)
+{
+    if (!startsWith(line, "TOT ")) return false;
+    const char* p = line + 4;
+    if (strncmp(p, "INF", 3) == 0) {
+        if (infinite) *infinite = true;
+        if (remaining) *remaining = 0;
+        return true;
+    }
+    if (infinite) *infinite = false;
+    char* end;
+    long val = strtol(p, &end, 10);
+    if (end == p || val < 0) return false;
+    if (remaining) *remaining = (uint32_t)val;
+    return true;
+}

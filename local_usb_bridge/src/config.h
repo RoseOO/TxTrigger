@@ -39,6 +39,13 @@ static uint32_t HEARTBEAT_INTERVAL_MS  = 1000;
 static uint32_t RECONNECT_INTERVAL_MS  = 1000;
 static uint32_t COMMAND_QUEUE_SIZE     = 16;
 
+// ── Time-Out Timer (TOT) ──────────────────────────────────────────────
+
+// Maximum seconds relays can stay ON. Sent to remote on connect.
+// Remote enforces the countdown and shuts off relays when expired.
+// 0 = infinite (no timeout).
+static uint32_t TOT_SECONDS = 300;
+
 // ── Fail-safe Behaviour ────────────────────────────────────────────────
 
 // If true, restore the last desired relay bitmap after reconnection

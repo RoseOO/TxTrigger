@@ -26,3 +26,12 @@ bool failsafeCheck();
 
 // Resets the heartbeat/activity timestamp (call when valid command received)
 void failsafeActivity();
+
+// ── Time-Out Timer (TOT) ────────────────────────────────────────────────
+
+extern uint32_t totRemaining;   // remaining seconds on TOT, 0 = inactive/infinite
+extern uint32_t totSetSeconds;  // configured TOT seconds
+void totReset();                // reset TOT to configured value (call when relays turned ON)
+void totStop();                 // stop TOT (call when all relays OFF)
+uint32_t totGetRemaining();
+void totSetSecondsVal(uint32_t sec);

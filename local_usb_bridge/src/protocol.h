@@ -56,6 +56,12 @@ int protocolBuildPing(char* out, size_t outSize);
 // Build "STATE?\n"
 int protocolBuildStateQuery(char* out, size_t outSize);
 
+// Build "TOT <seconds>\n" or "TOT INF\n"
+int protocolBuildTot(char* out, size_t outSize, uint32_t seconds);
+
+// Parse "TOT <remaining>\n" or "TOT INF\n"
+bool protocolParseTot(const char* line, uint32_t* remaining, bool* infinite);
+
 // ── Parse response strings ─────────────────────────────────────────────
 
 // Returns true if the line is "OK"

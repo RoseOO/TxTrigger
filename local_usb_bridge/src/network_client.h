@@ -31,6 +31,8 @@ bool networkIsConnected();
 uint8_t networkGetDesiredBitmap();
 uint8_t networkGetConfirmedBitmap();
 const char* networkGetRemoteAddr();
+uint32_t networkGetTotRemaining();
+bool networkIsTotInfinite();
 
 // ── LED status ─────────────────────────────────────────────────────────
 

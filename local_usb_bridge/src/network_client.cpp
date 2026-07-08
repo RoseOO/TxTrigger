@@ -16,6 +16,8 @@ bool    tcpConnected         = false;
 bool    handshakeComplete    = false;
 char    remoteAddrStr[16]    = {0};
 uint16_t remotePort          = REMOTE_PORT;
+uint32_t totRemaining         = 0;
+bool     totInfinite          = true;
 
 // ── Internal state ─────────────────────────────────────────────────────
 
@@ -54,6 +56,8 @@ bool networkIsConnected()       { return tcpConnected && handshakeComplete; }
 uint8_t networkGetDesiredBitmap()  { return desiredRelayBitmap; }
 uint8_t networkGetConfirmedBitmap() { return confirmedRelayBitmap; }
 const char* networkGetRemoteAddr() { return remoteAddrStr; }
+uint32_t networkGetTotRemaining() { return totRemaining; }
+bool networkIsTotInfinite()       { return totInfinite; }
 
 // ── Wi-Fi connection ───────────────────────────────────────────────────
 
@@ -148,6 +152,10 @@ static bool connectToRemote()
     // confirm the all-off state for safety.
     char cmd[MAX_COMMAND_LENGTH + 1];
     int len = protocolBuildAll(cmd, sizeof(cmd), 0);
+    sendLine(cmd, len);
+
+    // Send TOT configuration to remote
+    len = protocolBuildTot(cmd, sizeof(cmd), TOT_SECONDS);
     sendLine(cmd, len);
 
     if (SERIAL_DEBUG) Serial.println("Remote handshake successful");
@@ -268,6 +276,8 @@ static void processQueue()
                 if (SERIAL_DEBUG) {
                     Serial.printf("Remote state confirmed: %s", resp);
                 }
+            } else if (protocolParseTot(resp, &totRemaining, &totInfinite)) {
+                // TOT response from remote
             } else if (protocolIsError(resp)) {
                 if (SERIAL_DEBUG) {
                     Serial.printf("Remote error: %s", resp);

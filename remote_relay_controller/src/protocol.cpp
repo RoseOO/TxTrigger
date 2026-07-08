@@ -151,6 +151,36 @@ ParsedCommand protocolParseLine(const char* line)
         return result;
     }
 
+    // ── TOT <seconds> ────────────────────────────────────────────
+    if (startsWith(line, CMD_TOT " ")) {
+        const char* p = line + strlen(CMD_TOT);
+        p = skipSpace(p);
+        // "TOT INF" or "TOT 0" = infinite
+        if (strcasecmp(p, "INF") == 0 || strcmp(p, "0") == 0) {
+            result.cmd    = PCMD_TOT;
+            result.totVal = 0;
+            result.valid  = true;
+            return result;
+        }
+        char* end;
+        long val = strtol(p, &end, 10);
+        if (end == p || val < 0) return result;
+        result.cmd    = PCMD_TOT;
+        result.totVal = (uint32_t)val;
+        result.valid  = true;
+        return result;
+    }
+
+    // ── TOT? ─────────────────────────────────────────────────────
+    if (startsWith(line, CMD_TOTQ)) {
+        const char* p = line + strlen(CMD_TOTQ);
+        p = skipSpace(p);
+        if (*p != '\0') return result;
+        result.cmd   = PCMD_TOTQ;
+        result.valid = true;
+        return result;
+    }
+
     return result;
 }
 
@@ -179,4 +209,12 @@ int protocolBuildPong(char* out, size_t outSize)
 int protocolBuildError(char* out, size_t outSize, const char* errMsg)
 {
     return snprintf(out, outSize, "ERR %s\n", errMsg ? errMsg : "UNKNOWN");
+}
+
+int protocolBuildTot(char* out, size_t outSize, uint32_t remaining, bool infinite)
+{
+    if (infinite || remaining == 0)
+        return snprintf(out, outSize, "TOT INF\n");
+    else
+        return snprintf(out, outSize, "TOT %u\n", remaining);
 }

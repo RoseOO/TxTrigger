@@ -19,6 +19,17 @@ static WiFiClient activeClient;
 static uint32_t lastActivityMs = 0;
 static bool failsafeTriggered = false;
 
+// ── Time-Out Timer (TOT) state ──────────────────────────────────────
+
+uint32_t totRemaining  = 0;      // seconds remaining, 0 = idle/infinite
+uint32_t totSetSeconds = TOT_SECONDS; // configured timeout
+static uint32_t totLastTick = 0;
+
+void totReset() { if (totSetSeconds > 0) totRemaining = totSetSeconds; }
+void totStop()  { totRemaining = 0; }
+uint32_t totGetRemaining() { return totRemaining; }
+void totSetSecondsVal(uint32_t sec) { totSetSeconds = sec; totRemaining = 0; }
+
 // ── Fail-safe tracking ─────────────────────────────────────────────────
 
 void failsafeActivity()
@@ -141,9 +152,20 @@ static void handleClient(WiFiClient& client)
                         uint8_t newBitmap = cmd.param1 & 0x0F;
                         if (applyRelayBitmap(newBitmap)) {
                             len = protocolBuildState(resp, sizeof(resp), relayBitmap);
+                            // Start/stop TOT based on relay state
+                            if (newBitmap) totReset(); else totStop();
                         } else {
                             len = protocolBuildError(resp, sizeof(resp), "I2C");
                         }
+                        break;
+                    }
+                    case PCMD_TOT: {
+                        totSetSecondsVal(cmd.totVal);
+                        len = protocolBuildTot(resp, sizeof(resp), totRemaining, totSetSeconds == 0);
+                        break;
+                    }
+                    case PCMD_TOTQ: {
+                        len = protocolBuildTot(resp, sizeof(resp), totRemaining, totSetSeconds == 0);
                         break;
                     }
                     default: {
@@ -282,6 +304,19 @@ void tcpServerTask(void* pvParameters)
             }
         } else {
             failsafeTriggered = false;
+        }
+
+        // Time-Out Timer countdown
+        if (totRemaining > 0) {
+            uint32_t now = millis();
+            if (now - totLastTick >= 1000) {
+                totLastTick = now;
+                totRemaining--;
+                if (totRemaining == 0) {
+                    if (SERIAL_DEBUG) Serial.println("TOT expired — forcing relays off");
+                    relayAllOff();
+                }
+            }
         }
 
         vTaskDelay(pdMS_TO_TICKS(FAILSAFE_CHECK_INTERVAL_MS));
