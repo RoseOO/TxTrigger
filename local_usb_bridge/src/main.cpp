@@ -130,4 +130,6 @@ extern "C" void tud_mount_cb(void)
     if (SERIAL_DEBUG) Serial.println("USB mounted");
     usbMnt = true;
     networkSetUsbMounted(true);
+    // Restore relay state — send ALL OFF to remote as safety, then let SDR Console take over
+    networkPushEvent(EVENT_ALL, 0, 0);
 }
