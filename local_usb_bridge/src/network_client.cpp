@@ -344,6 +344,11 @@ static void checkHeartbeat()
                             desiredRelayBitmap = confirmedRelayBitmap;
                             if (SERIAL_DEBUG) Serial.printf("Synced: %s", resp);
                         }
+                        // Start countdown if relays just turned ON
+                        if (confirmedRelayBitmap && totSetSecs > 0 && totRemaining == 0) {
+                            totRemaining = totSetSecs;
+                            totInfinite = false;
+                        }
                         // TOT expiry flash: was counting, now all off
                         if (totWasCountingDown && confirmedRelayBitmap == 0) {
                             totExpired = true;
@@ -416,12 +421,20 @@ static void updateLed()
 {
     bool anyRelayOn = (confirmedRelayBitmap != 0x00);
 
-    // Local TOT countdown — decrement every second when relays are ON
+    // Local TOT countdown — start when relays ON, decrement every second
+    static bool wasRelayOn = false;
     static uint32_t lastTotTick = 0;
+    if (anyRelayOn && !wasRelayOn && totSetSecs > 0) {
+        // Relays just turned ON — start TOT countdown
+        totRemaining = totSetSecs;
+        totInfinite = false;
+        lastTotTick = millis();
+    }
+    wasRelayOn = anyRelayOn;
     if (anyRelayOn && totRemaining > 0 && !totInfinite && millis() - lastTotTick >= 1000) {
         lastTotTick = millis();
         totRemaining--;
-        totWasCountingDown = true;  // only set when actively counting down
+        totWasCountingDown = true;
     }
 
     // TOT expiry flash: rapidly flash green for 2 seconds
