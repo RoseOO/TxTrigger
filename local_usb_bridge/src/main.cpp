@@ -113,3 +113,21 @@ void loop()
 {
     delay(100);
 }
+
+// ── USB fail-safe: force relays off on disconnect ──────────────────────
+
+extern "C" void tud_umount_cb(void)
+{
+    if (SERIAL_DEBUG) Serial.println("!!! USB DISCONNECTED — forcing relays off");
+    desiredRelayBitmap = 0x00;
+    networkPushEvent(EVENT_ALL, 0, 0);
+    usbMnt = false;
+    networkSetUsbMounted(false);
+}
+
+extern "C" void tud_mount_cb(void)
+{
+    if (SERIAL_DEBUG) Serial.println("USB mounted");
+    usbMnt = true;
+    networkSetUsbMounted(true);
+}
