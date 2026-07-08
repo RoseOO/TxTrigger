@@ -91,7 +91,7 @@ function state(){
   });
 }
 function ctrl(c){
-  fetch('/api/cmd/'+c).then(r=>r.text()).then(t=>{
+  fetch('/api/cmd?c='+c).then(r=>r.text()).then(t=>{
     if(t==='OK') state();
   });
 }
@@ -162,8 +162,12 @@ void webServerInit()
         request->send(200, "application/json", buildStateJson());
     });
 
-    server.on("^\\/api\\/cmd\\/(.+)$", HTTP_GET, [](AsyncWebServerRequest* request) {
-        handleRelayCmd(request->pathArg(0), request);
+    server.on("/api/cmd", HTTP_GET, [](AsyncWebServerRequest* request) {
+        String cmd;
+        if (request->hasParam("c")) {
+            cmd = request->getParam("c")->value();
+        }
+        handleRelayCmd(cmd, request);
     });
 
     server.onNotFound([](AsyncWebServerRequest* request) {

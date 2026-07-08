@@ -2,9 +2,14 @@
 #include "config.h"
 #include "protocol.h"
 #include "usb_hid_relay.h"
+#include "web_server.h"
 #include <WiFi.h>
+
+// Trigger HID input report to host (defined in main.cpp)
+extern void sendHidStateToHost(uint8_t bitmap);
 #include <WiFiClient.h>
 #include <ESPmDNS.h>
+#include <Adafruit_NeoPixel.h>
 
 // ── Public state ───────────────────────────────────────────────────────
 
@@ -240,8 +245,8 @@ static void processQueue()
         int len = 0;
 
         if (ev.type == EVENT_ALL) {
-            len = protocolBuildBitmap(cmd, sizeof(cmd),
-                                      ev.state ? 0x0F : 0x00);
+            desiredRelayBitmap = ev.state ? 0x0F : 0x00;
+            len = protocolBuildBitmap(cmd, sizeof(cmd), desiredRelayBitmap);
         } else {
             // Update desired bitmap
             if (ev.state) {
@@ -261,7 +266,12 @@ static void processQueue()
         // Read response
         char resp[MAX_RESPONSE_LENGTH + 1];
         if (readLine(resp, sizeof(resp), 1000)) {
+            webServerLogRemoteResponse(resp);
+            uint8_t oldBm = confirmedRelayBitmap;
             if (protocolParseState(resp, &confirmedRelayBitmap)) {
+                if (confirmedRelayBitmap != oldBm) {
+                    sendHidStateToHost(confirmedRelayBitmap);
+                }
                 if (SERIAL_DEBUG) {
                     Serial.printf("Remote state confirmed: %s", resp);
                 }
@@ -299,33 +309,93 @@ static void checkHeartbeat()
     }
 }
 
-// ── LED status ─────────────────────────────────────────────────────────
+// ── RGB LED (WS2812 NeoPixel) status ────────────────────────────────────
 
-static uint32_t lastLedToggle = 0;
-static bool ledState = false;
-static uint32_t ledFlashInterval = 1000; // slow flash default
+// Colour helpers: NeoPixel uses RGB byte order (see RGB_LED_ORDER in config.h)
+#define LED_RED     pixels.Color(255, 0, 0)
+#define LED_GREEN   pixels.Color(0, 255, 0)
+#define LED_AMBER   pixels.Color(255, 64, 0)
+#define LED_MAGENTA pixels.Color(255, 0, 128)
+#define LED_OFF     pixels.Color(0, 0, 0)
+
+static Adafruit_NeoPixel pixels(RGB_LED_COUNT, RGB_LED_PIN, NEO_GRB + NEO_KHZ800);
+static uint32_t lastLedMs   = 0;
+static uint32_t ledInterval = 1000;
+static bool     ledPhase    = false;
+static bool     usbMounted  = false;
+
+void networkLedBoot()
+{
+    pixels.begin();
+    pixels.setBrightness(64);
+    // Quick test flash: red for 200ms so you can confirm the NeoPixel is wired correctly
+    pixels.fill(LED_RED);
+    pixels.show();
+    delay(200);
+    pixels.fill(LED_OFF);
+    pixels.show();
+
+    if (SERIAL_DEBUG) {
+        Serial.printf("NeoPixel init on GPIO %d\n", RGB_LED_PIN);
+    }
+}
+
+void networkLedInit()
+{
+    lastLedMs = millis();
+}
+
+void networkSetUsbMounted(bool mounted)
+{
+    usbMounted = mounted;
+}
+
+static void setLed(uint32_t color)
+{
+    pixels.fill(color);
+    pixels.show();
+}
 
 static void updateLed()
 {
-    if (!networkReady) {
-        // Slow flash: network unavailable
-        ledFlashInterval = 1000;
-    } else if (!tcpConnected) {
-        // Fast flash: connecting to remote
-        ledFlashInterval = 200;
-    } else if (!handshakeComplete) {
-        // Fast flash: connecting to remote
-        ledFlashInterval = 200;
-    } else if (tcpConnected && handshakeComplete) {
-        // Solid
-        digitalWrite(LED_PIN, HIGH);
-        return;
-    }
+    uint32_t now = millis();
+    bool anyRelayOn = (confirmedRelayBitmap != 0x00);
 
-    if (millis() - lastLedToggle >= ledFlashInterval) {
-        lastLedToggle = millis();
-        ledState = !ledState;
-        digitalWrite(LED_PIN, ledState ? HIGH : LOW);
+    if (!usbMounted) {
+        // USB HID not enumerated yet — rapid alternating amber/magenta
+        ledInterval = 120;
+        if (now - lastLedMs >= ledInterval) {
+            lastLedMs = now;
+            ledPhase = !ledPhase;
+            setLed(ledPhase ? LED_MAGENTA : LED_OFF);
+        }
+    } else if (!networkReady) {
+        // Booting / Wi-Fi connecting: slow flashing amber
+        ledInterval = 1000;
+        if (now - lastLedMs >= ledInterval) {
+            lastLedMs = now;
+            ledPhase = !ledPhase;
+            setLed(ledPhase ? LED_AMBER : LED_OFF);
+        }
+    } else if (!tcpConnected || !handshakeComplete) {
+        // TCP connecting / handshake pending: fast flashing amber
+        ledInterval = 200;
+        if (now - lastLedMs >= ledInterval) {
+            lastLedMs = now;
+            ledPhase = !ledPhase;
+            setLed(ledPhase ? LED_AMBER : LED_OFF);
+        }
+    } else if (anyRelayOn) {
+        // Connected, at least one relay ON: flashing red (PTT active alert)
+        ledInterval = 500;
+        if (now - lastLedMs >= ledInterval) {
+            lastLedMs = now;
+            ledPhase = !ledPhase;
+            setLed(ledPhase ? LED_RED : LED_OFF);
+        }
+    } else {
+        // Connected, all relays OFF: solid green
+        setLed(LED_GREEN);
     }
 }
 
@@ -342,8 +412,7 @@ void networkTask(void* pvParameters)
     }
 
     // Configure LED
-    pinMode(LED_PIN, OUTPUT);
-    digitalWrite(LED_PIN, LOW);
+    networkLedInit();
 
     // Connect Wi-Fi
     if (!connectWiFi()) {

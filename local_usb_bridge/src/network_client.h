@@ -3,6 +3,7 @@
 // sends heartbeats, and handles reconnection with fail-safe behaviour.
 #pragma once
 #include <Arduino.h>
+#include "usb_hid_relay.h"
 
 // ── Public state (readable by other modules) ───────────────────────────
 
@@ -30,3 +31,12 @@ bool networkIsConnected();
 uint8_t networkGetDesiredBitmap();
 uint8_t networkGetConfirmedBitmap();
 const char* networkGetRemoteAddr();
+
+// ── LED status ─────────────────────────────────────────────────────────
+
+// Call from setup() to show boot state before network task starts
+void networkLedBoot();
+void networkLedInit();
+
+// Call when USB HID enumerates / disconnects so the LED can reflect USB state
+void networkSetUsbMounted(bool mounted);

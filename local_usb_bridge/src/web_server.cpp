@@ -6,6 +6,25 @@
 
 static AsyncWebServer server(WEB_SERVER_PORT);
 
+// ── HID command log (circular buffer) ──────────────────────────────────
+
+#define LOG_SIZE 50
+static char hidLog[LOG_SIZE][96];
+static int logHead = 0;
+static int logCount = 0;
+
+void webServerLogHidCommand(const char* cmd) {
+    snprintf(hidLog[logHead], sizeof(hidLog[0]), "HID  %s", cmd);
+    logHead = (logHead + 1) % LOG_SIZE;
+    if (logCount < LOG_SIZE) logCount++;
+}
+
+void webServerLogRemoteResponse(const char* resp) {
+    snprintf(hidLog[logHead], sizeof(hidLog[0]), "TCP  %s", resp);
+    logHead = (logHead + 1) % LOG_SIZE;
+    if (logCount < LOG_SIZE) logCount++;
+}
+
 // ── HTML page (inline to avoid SPIFFS dependency) ─────────────────────
 
 static const char HTML_HEAD[] PROGMEM = R"rawliteral(
@@ -40,6 +59,11 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   .footer{color:#484f58;font-size:.8em;margin-top:auto;padding:16px}
   .refresh{text-align:center}
   .refresh a{color:#58a6ff}
+  .log{background:#0d1117;border:1px solid #21262d;border-radius:4px;padding:10px;max-height:200px;overflow-y:auto;font-family:monospace;font-size:.8em;margin-top:8px}
+  .log div{padding:2px 0;border-bottom:1px solid #161b22}
+  .log .hid{color:#58a6ff}
+  .log .tcp{color:#3fb950}
+  .log .err{color:#f85149}
 </style>
 </head>
 <body>
@@ -57,11 +81,19 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   <div class="relay-grid" id="relays"></div>
 </div>
 <div class="card">
-  <h2>Control</h2>
+  <h2>Relay Controls</h2>
+  <div class="relay-grid" id="controls"></div>
+</div>
+<div class="card">
+  <h2>Master</h2>
   <div class="actions">
     <button class="btn-on" onclick="cmd('ALLON')">All Relays On</button>
     <button class="btn-off" onclick="cmd('ALLOFF')">All Relays Off</button>
   </div>
+</div>
+<div class="card">
+  <h2>Debug Log</h2>
+  <div class="log" id="log"><div>No commands yet</div></div>
 </div>
 <div class="footer refresh">
   <span id="uptime">--</span> &middot; <a href="javascript:location.reload()">Refresh</a>
@@ -87,15 +119,28 @@ function state(){
       let cls = st?'on':'off';
       return '<div class="relay-row"><span class="name">'+name+'</span><span class="state '+cls+'">'+(st?'ON':'OFF')+'</span></div>';
     }).join('');
+    let c = document.getElementById('controls');
+    c.innerHTML = d.relays.map((st,i)=>{
+      let name = i==0?'Relay 1 (PTT)':i==1?'Relay 2 (AMP)':i==2?'Relay 3 (Spare)':'Relay 4 (Spare)';
+      let n = i+1;
+      return '<div class="relay-row"><span class="name">'+name+'</span><div style="display:flex;gap:4px"><button class="btn-on" onclick="cmd(\'R'+n+'ON\')">ON</button><button class="btn-off" onclick="cmd(\'R'+n+'OFF\')">OFF</button></div></div>';
+    }).join('');
   });
 }
 function cmd(c){
-  fetch('/api/cmd/'+c).then(r=>r.text()).then(t=>{
+  fetch('/api/cmd?c='+c).then(r=>r.text()).then(t=>{
     if(t==='OK') state();
   });
 }
+function fetchLog(){
+  fetch('/api/log').then(r=>r.text()).then(t=>{
+    document.getElementById('log').innerHTML = t || '<div>No commands yet</div>';
+  });
+}
 setInterval(state,2000);
+setInterval(fetchLog,2000);
 state();
+fetchLog();
 </script>
 </body>
 </html>
@@ -144,9 +189,13 @@ void webServerInit()
         request->send(200, "application/json", buildStateJson());
     });
 
-    // Manual relay control API
-    server.on("^\\/api\\/cmd\\/(.+)$", HTTP_GET, [](AsyncWebServerRequest* request) {
-        String cmd = request->pathArg(0);
+    // Manual relay control API — use query parameter to avoid regex dependency
+    server.on("/api/cmd", HTTP_GET, [](AsyncWebServerRequest* request) {
+        String cmd;
+        if (request->hasParam("c")) {
+            cmd = request->getParam("c")->value();
+        }
+
         bool ok = false;
 
         if (cmd == "ALLON") {
@@ -175,10 +224,29 @@ void webServerInit()
         }
 
         if (ok) {
+            char buf[64];
+            snprintf(buf, sizeof(buf), "WEB  %s", cmd.c_str());
+            webServerLogHidCommand(buf);
             request->send(200, "text/plain", "OK");
         } else {
             request->send(503, "text/plain", "ERR QUEUE_FULL");
         }
+    });
+
+    // Debug log API
+    server.on("/api/log", HTTP_GET, [](AsyncWebServerRequest* request) {
+        String html;
+        for (int i = 0; i < logCount; i++) {
+            int idx = (logHead - logCount + i + LOG_SIZE) % LOG_SIZE;
+            const char* entry = hidLog[idx];
+            char cls[4] = "tcp";
+            if (strncmp(entry, "HID", 3) == 0) strcpy(cls, "hid");
+            else if (strncmp(entry, "ERR", 3) == 0 || strncmp(entry, "TCP  ERR", 8) == 0)
+                strcpy(cls, "err");
+            html += "<div class='" + String(cls) + "'>" + String(entry) + "</div>";
+        }
+        if (html.length() == 0) html = "<div>No commands yet</div>";
+        request->send(200, "text/html", html);
     });
 
     // Not found handler
