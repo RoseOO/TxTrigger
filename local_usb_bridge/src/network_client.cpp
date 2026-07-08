@@ -316,9 +316,11 @@ static void checkHeartbeat()
             while (tcpClient.available() > 0) {
                 if (readLine(resp, sizeof(resp), 200)) {
                     if (protocolParseTot(resp, &totRemaining, &totInfinite)) {
-                        // TOT update from remote
+                        if (SERIAL_DEBUG) Serial.printf("TOT update: %s", resp);
                     } else if (protocolParseState(resp, &confirmedRelayBitmap)) {
-                        // State update
+                        // Remote is authority — sync desired to confirmed
+                        desiredRelayBitmap = confirmedRelayBitmap;
+                        if (SERIAL_DEBUG) Serial.printf("Remote state: %s", resp);
                     }
                 }
             }

@@ -148,6 +148,7 @@ def handle_client(conn, addr):
                     apply_bitmap(0x00)
                     print(f"[{addr}] TOT EXPIRED — forcing relays off")
                     conn.sendall(b"TOT 0\n")
+                    conn.sendall(build_state().encode())
     except Exception as e:
         print(f"[{addr}] Error: {e}")
     finally:
