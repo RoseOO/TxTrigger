@@ -4,6 +4,8 @@
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 
+extern bool isUsbLockedOut();
+
 static AsyncWebServer server(WEB_SERVER_PORT);
 
 // ── HID command log (circular buffer) ──────────────────────────────────

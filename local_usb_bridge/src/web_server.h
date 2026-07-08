@@ -6,6 +6,3 @@ void webServerStart();
 
 void webServerLogHidCommand(const char* cmd);
 void webServerLogRemoteResponse(const char* resp);
-
-// Called to clear USB lockout from web UI
-void resetUsbLockout();
