@@ -304,38 +304,32 @@ static void checkHeartbeat()
 
 // ── RGB LED (WS2812 NeoPixel) status ────────────────────────────────────
 
-// Colour helpers: Adafruit_NeoPixel Color(r,g,b) always takes RGB — library reorders per NEO_xxx
 #define LED_RED     pixels.Color(255, 0, 0)
 #define LED_GREEN   pixels.Color(0, 255, 0)
 #define LED_AMBER   pixels.Color(255, 32, 0)
-#define LED_MAGENTA pixels.Color(255, 0, 128)
 #define LED_OFF     pixels.Color(0, 0, 0)
 
 static Adafruit_NeoPixel pixels(RGB_LED_COUNT, RGB_LED_PIN, NEO_GRB + NEO_KHZ800);
-static uint32_t lastLedMs   = 0;
-static uint32_t ledInterval = 1000;
-static bool     ledPhase    = false;
+static uint32_t lastLedColor = 0xFFFFFFFF;  // force first update
 static bool     usbMounted  = false;
 
 void networkLedBoot()
 {
     pixels.begin();
     pixels.setBrightness(64);
-    // Green test flash to confirm wiring
     pixels.fill(LED_GREEN);
     pixels.show();
+    lastLedColor = LED_GREEN;
     delay(200);
     pixels.fill(LED_OFF);
     pixels.show();
-
-    if (SERIAL_DEBUG) {
-        Serial.printf("NeoPixel init on GPIO %d\n", RGB_LED_PIN);
-    }
+    lastLedColor = LED_OFF;
+    if (SERIAL_DEBUG) Serial.printf("NeoPixel init on GPIO %d\n", RGB_LED_PIN);
 }
 
 void networkLedInit()
 {
-    lastLedMs = millis();
+    lastLedColor = 0xFFFFFFFF; // force setLed on first cycle
 }
 
 void networkSetUsbMounted(bool mounted)
@@ -345,50 +339,27 @@ void networkSetUsbMounted(bool mounted)
 
 static void setLed(uint32_t color)
 {
-    pixels.fill(color);
-    pixels.show();
+    if (color != lastLedColor) {
+        lastLedColor = color;
+        pixels.fill(color);
+        pixels.show();
+    }
 }
 
 static void updateLed()
 {
-    uint32_t now = millis();
     bool anyRelayOn = (confirmedRelayBitmap != 0x00);
 
     if (!usbMounted) {
-        // Not yet connected to USB host — slow amber
-        ledInterval = 1000;
-        if (now - lastLedMs >= ledInterval) {
-            lastLedMs = now;
-            ledPhase = !ledPhase;
-            setLed(ledPhase ? LED_AMBER : LED_OFF);
-        }
+        setLed(LED_AMBER);          // waiting for USB host
     } else if (!networkReady) {
-        // Booting / Wi-Fi connecting: slow flashing amber
-        ledInterval = 1000;
-        if (now - lastLedMs >= ledInterval) {
-            lastLedMs = now;
-            ledPhase = !ledPhase;
-            setLed(ledPhase ? LED_AMBER : LED_OFF);
-        }
+        setLed(LED_AMBER);          // booting / Wi-Fi connecting
     } else if (!tcpConnected || !handshakeComplete) {
-        // TCP connecting / comms lost: rapid flashing amber
-        ledInterval = 100;
-        if (now - lastLedMs >= ledInterval) {
-            lastLedMs = now;
-            ledPhase = !ledPhase;
-            setLed(ledPhase ? LED_AMBER : LED_OFF);
-        }
+        setLed(LED_AMBER);          // TCP connecting / comms lost
     } else if (anyRelayOn) {
-        // Connected, at least one relay ON: flashing red (PTT active alert)
-        ledInterval = 500;
-        if (now - lastLedMs >= ledInterval) {
-            lastLedMs = now;
-            ledPhase = !ledPhase;
-            setLed(ledPhase ? LED_RED : LED_OFF);
-        }
+        setLed(LED_RED);            // relays active
     } else {
-        // Connected, all relays OFF: solid green
-        setLed(LED_GREEN);
+        setLed(LED_GREEN);          // connected, all off
     }
 }
 
