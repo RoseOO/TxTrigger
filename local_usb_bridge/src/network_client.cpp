@@ -311,7 +311,7 @@ static void checkHeartbeat()
 #define LED_MAGENTA pixels.Color(255, 0, 128)
 #define LED_OFF     pixels.Color(0, 0, 0)
 
-static Adafruit_NeoPixel pixels(RGB_LED_COUNT, RGB_LED_PIN, NEO_GRB + NEO_KHZ800);
+static Adafruit_NeoPixel pixels(RGB_LED_COUNT, RGB_LED_PIN, NEO_BRG + NEO_KHZ800);
 static uint32_t lastLedMs   = 0;
 static uint32_t ledInterval = 1000;
 static bool     ledPhase    = false;
@@ -321,8 +321,8 @@ void networkLedBoot()
 {
     pixels.begin();
     pixels.setBrightness(64);
-    // Quick test flash: red for 200ms so you can confirm the NeoPixel is wired correctly
-    pixels.fill(LED_RED);
+    // Green test flash to confirm wiring
+    pixels.fill(LED_GREEN);
     pixels.show();
     delay(200);
     pixels.fill(LED_OFF);
@@ -371,8 +371,8 @@ static void updateLed()
             setLed(ledPhase ? LED_AMBER : LED_OFF);
         }
     } else if (!tcpConnected || !handshakeComplete) {
-        // TCP connecting / handshake pending: fast flashing amber
-        ledInterval = 200;
+        // TCP connecting / comms lost: rapid flashing amber
+        ledInterval = 100;
         if (now - lastLedMs >= ledInterval) {
             lastLedMs = now;
             ledPhase = !ledPhase;

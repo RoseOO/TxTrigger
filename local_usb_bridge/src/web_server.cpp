@@ -115,15 +115,12 @@ function state(){
     document.getElementById('uptime').textContent = d.uptime + 's';
     let r = document.getElementById('relays');
     r.innerHTML = d.relays.map((st,i)=>{
-      let name = i==0?'Relay 1 (PTT)':i==1?'Relay 2 (AMP)':i==2?'Relay 3 (Spare)':'Relay 4 (Spare)';
-      let cls = st?'on':'off';
-      return '<div class="relay-row"><span class="name">'+name+'</span><span class="state '+cls+'">'+(st?'ON':'OFF')+'</span></div>';
+      return '<div class="relay-row"><span class="name">'+d.names[i]+'</span><span class="state '+(st?'on':'off')+'">'+(st?'ON':'OFF')+'</span></div>';
     }).join('');
     let c = document.getElementById('controls');
     c.innerHTML = d.relays.map((st,i)=>{
-      let name = i==0?'Relay 1 (PTT)':i==1?'Relay 2 (AMP)':i==2?'Relay 3 (Spare)':'Relay 4 (Spare)';
       let n = i+1;
-      return '<div class="relay-row"><span class="name">'+name+'</span><div style="display:flex;gap:4px"><button class="btn-on" onclick="cmd(\'R'+n+'ON\')">ON</button><button class="btn-off" onclick="cmd(\'R'+n+'OFF\')">OFF</button></div></div>';
+      return '<div class="relay-row"><span class="name">'+d.names[i]+'</span><div style="display:flex;gap:4px"><button class="btn-on" onclick="cmd(\'R'+n+'ON\')">ON</button><button class="btn-off" onclick="cmd(\'R'+n+'OFF\')">OFF</button></div></div>';
     }).join('');
   });
 }
@@ -164,6 +161,12 @@ static String buildStateJson()
     json += "\"desired\":"     + String(desired) + ",";
     json += "\"confirmed\":"   + String(confirmed) + ",";
     json += "\"uptime\":"      + String((millis() - startTime) / 1000) + ",";
+    json += "\"names\":[";
+    for (int i = 0; i < 4; i++) {
+        json += "\"" + String(RELAY_NAMES[i]) + "\"";
+        if (i < 3) json += ",";
+    }
+    json += "],";
     json += "\"relays\":[";
     for (int i = 0; i < 4; i++) {
         json += String((confirmed >> i) & 1);

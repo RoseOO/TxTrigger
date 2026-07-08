@@ -52,9 +52,17 @@ static bool SERIAL_DEBUG = true;
 
 // ── LED Pin Configuration ──────────────────────────────────────────────
 
-// Built-in addressable RGB LED (ESP32-S3-DevKitC-1 N16R8: GPIO 48, WS2812)
 static int RGB_LED_PIN    = 48;
 static int RGB_LED_COUNT  = 1;
+
+// ── Relay Names (shown in web UI) ─────────────────────────────────────
+
+static const char* RELAY_NAMES[] = {
+    "Relay 1 (PTT)",
+    "Relay 2 (AMP)",
+    "Relay 3 (Spare)",
+    "Relay 4 (Spare)",
+};
 
 // ── Web Server Configuration ───────────────────────────────────────────
 
