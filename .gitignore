@@ -46,3 +46,7 @@ src/config_local.h
 
 # Dependency lockfiles
 platformio.lock
+
+# Reference repos (not part of this project)
+ref_firmware/
+usbrelay/

@@ -9,6 +9,8 @@
 #include "USB.h"
 #include "USBHID.h"
 
+static bool usbMnt = false;
+
 // Custom HID device implementing dcttech relay protocol
 class VUsbRelay : public USBHIDDevice {
 public:
@@ -59,7 +61,6 @@ private:
 };
 
 static VUsbRelay* relay = nullptr;
-static bool usbMnt = false;
 
 static bool initUsbHid()
 {
