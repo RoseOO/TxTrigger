@@ -311,16 +311,26 @@ static void checkHeartbeat()
         int len = protocolBuildPing(cmd, sizeof(cmd));
 
         if (sendLine(cmd, len)) {
-            // Read all available responses (not just PONG — may include TOT/STATE)
+            // Read all buffered responses, then request authoritative state
             char resp[MAX_RESPONSE_LENGTH + 1];
-            while (tcpClient.available() > 0) {
-                if (readLine(resp, sizeof(resp), 200)) {
+            uint32_t readStart = millis();
+            while (millis() - readStart < 300) {
+                if (readLine(resp, sizeof(resp), 50)) {
+                    readStart = millis();
                     if (protocolParseTot(resp, &totRemaining, &totInfinite)) {
-                        if (SERIAL_DEBUG) Serial.printf("TOT update: %s", resp);
-                    } else if (protocolParseState(resp, &confirmedRelayBitmap)) {
-                        // Remote is authority — sync desired to confirmed
-                        desiredRelayBitmap = confirmedRelayBitmap;
-                        if (SERIAL_DEBUG) Serial.printf("Remote state: %s", resp);
+                        if (SERIAL_DEBUG) Serial.printf("TOT: %s", resp);
+                    }
+                }
+            }
+            // Always sync state from remote (authoritative)
+            len = protocolBuildStateQuery(cmd, sizeof(cmd));
+            if (sendLine(cmd, len)) {
+                if (readLine(resp, sizeof(resp), 500)) {
+                    if (protocolParseState(resp, &confirmedRelayBitmap)) {
+                        if (desiredRelayBitmap != confirmedRelayBitmap) {
+                            desiredRelayBitmap = confirmedRelayBitmap;
+                            if (SERIAL_DEBUG) Serial.printf("Synced: %s", resp);
+                        }
                     }
                 }
             }
