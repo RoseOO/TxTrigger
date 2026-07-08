@@ -315,6 +315,12 @@ void tcpServerTask(void* pvParameters)
                 if (totRemaining == 0) {
                     if (SERIAL_DEBUG) Serial.println("TOT expired — forcing relays off");
                     relayAllOff();
+                    // Notify client
+                    if (clientConnected && activeClient.connected()) {
+                        char buf[64];
+                        int len = protocolBuildTot(buf, sizeof(buf), 0, false);
+                        activeClient.write((const uint8_t*)buf, len);
+                    }
                 }
             }
         }
