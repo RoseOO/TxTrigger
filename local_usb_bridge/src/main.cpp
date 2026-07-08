@@ -10,6 +10,9 @@
 #include "USBHID.h"
 
 static bool usbMnt = false;
+static uint32_t lastHidCmdMs = 0;
+
+static void markHidActivity() { lastHidCmdMs = millis(); }
 
 void sendHidStateToHost(uint8_t) { /* no Input report in descriptor */ }
 
@@ -36,6 +39,7 @@ public:
     }
     void _onSetFeature(uint8_t rid, const uint8_t* buf, uint16_t len) override {
         if (!usbMnt) { usbMnt = true; networkSetUsbMounted(true); }
+        markHidActivity();
         if (len >= 2) {
             uint8_t cmd = buf[0];      // 0xFF=ON, 0xFD=OFF
             uint8_t relay = buf[1];    // relay number 1-8
@@ -53,6 +57,7 @@ public:
     }
     void _onOutput(uint8_t rid, const uint8_t* buf, uint16_t len) override {
         if (!usbMnt) { usbMnt = true; networkSetUsbMounted(true); }
+        markHidActivity();
         if (len >= 3 && buf[0] == 0x00 && buf[2] >= 1 && buf[2] <= 8) {
             bool on = (buf[1] == 0xFF);
             if (on) desiredRelayBitmap |=  (1 << (buf[2] - 1));
@@ -111,29 +116,13 @@ void setup()
 
 void loop()
 {
-    delay(100);
+    // HID heartbeat: if no command received for 5 seconds, force relays off
+    if (usbMnt && desiredRelayBitmap && millis() - lastHidCmdMs > 5000) {
+        if (SERIAL_DEBUG) Serial.println("HID timeout — forcing relays off");
+        webServerLogHidCommand("HID timeout — forcing relays off");
+        desiredRelayBitmap = 0x00;
+        networkPushEvent(EVENT_ALL, 0, 0);
+        lastHidCmdMs = millis();
+    }
+    delay(500);
 }
-
-// ── USB fail-safe: force relays off on disconnect ──────────────────────
-
-static void onUsbUnmount()
-{
-    if (SERIAL_DEBUG) Serial.println("!!! USB DISCONNECTED");
-    desiredRelayBitmap = 0x00;
-    networkPushEvent(EVENT_ALL, 0, 0);
-    usbMnt = false;
-    networkSetUsbMounted(false);
-    webServerLogHidCommand("!!! USB DISCONNECTED — forcing relays off");
-}
-
-static void onUsbMount()
-{
-    if (SERIAL_DEBUG) Serial.println("USB mounted");
-    usbMnt = true;
-    networkSetUsbMounted(true);
-    networkPushEvent(EVENT_ALL, 0, 0);
-    webServerLogHidCommand("USB mounted — device ready");
-}
-
-extern "C" void tud_umount_cb(void) { onUsbUnmount(); }
-extern "C" void tud_mount_cb(void)   { onUsbMount(); }
