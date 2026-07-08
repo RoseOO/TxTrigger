@@ -133,7 +133,6 @@ function state(){
     document.getElementById('lockout').className = 'value '+(d.lockout?'off':'on');
     document.getElementById('resetCard').style.display = d.lockout?'block':'none';
     let totEl = document.getElementById('tot');
-    let totEl = document.getElementById('tot');
     if(d.totInfinite && d.totSet==0){ totEl.textContent = 'INF'; totEl.className = 'value on'; }
     else if(d.totRemaining>0){ totEl.textContent = d.totRemaining+'s / '+d.totSet+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
     else { totEl.textContent = '0s / '+d.totSet+'s'; totEl.className = 'value on'; }
