@@ -7,20 +7,19 @@ import threading
 import time
 import sys
 
-# Install: pip install zeroconf
 try:
     from zeroconf import Zeroconf, ServiceInfo
     HAVE_ZEROCONF = True
 except ImportError:
     HAVE_ZEROCONF = False
     print("[WARN] zeroconf not installed — mDNS disabled. Install: pip install zeroconf")
-    print("[WARN] Set remote IP manually in config.h")
 
 TCP_PORT = 7373
-relay_bitmap = 0x00  # R4 R3 R2 R1
+relay_bitmap = 0x00        # R4 R3 R2 R1
+tot_seconds = 300           # default TOT in seconds, 0 = infinite
+tot_remaining = 0            # current countdown, 0 = idle/inactive
 
 def get_lan_ip():
-    """Get the PC's LAN IP address (not localhost)."""
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
@@ -31,9 +30,14 @@ def get_lan_ip():
         return socket.gethostbyname(socket.gethostname())
 
 def apply_bitmap(new_bm):
-    global relay_bitmap
+    global relay_bitmap, tot_remaining
     new_bm &= 0x0F
     relay_bitmap = new_bm
+    # Start/stop TOT
+    if new_bm and tot_seconds > 0:
+        tot_remaining = tot_seconds
+    else:
+        tot_remaining = 0
     return True
 
 def build_state():
@@ -45,6 +49,7 @@ def build_state():
     )
 
 def handle_line(line, addr):
+    global tot_seconds, tot_remaining
     line = line.strip()
     if not line:
         return None
@@ -68,8 +73,7 @@ def handle_line(line, addr):
                 apply_bitmap(bm)
                 print(f"   Relay {r} -> {'ON' if s else 'OFF'}  bitmap={relay_bitmap:#06b}")
                 return build_state()
-        except ValueError:
-            pass
+        except ValueError: pass
         return "ERR INVALID_COMMAND\n"
     elif cmd == "ALL" and len(parts) >= 2:
         try:
@@ -78,8 +82,7 @@ def handle_line(line, addr):
                 apply_bitmap(0x0F if s else 0x00)
                 print(f"   ALL -> {'ON' if s else 'OFF'}  bitmap={relay_bitmap:#06b}")
                 return build_state()
-        except ValueError:
-            pass
+        except ValueError: pass
         return "ERR INVALID_COMMAND\n"
     elif cmd == "BITMAP" and len(parts) >= 2:
         try:
@@ -88,25 +91,63 @@ def handle_line(line, addr):
                 apply_bitmap(bm)
                 print(f"   BITMAP -> {bm:#04x}  state={relay_bitmap:#06b}")
                 return build_state()
-        except ValueError:
-            pass
+        except ValueError: pass
         return "ERR INVALID_COMMAND\n"
+    elif cmd == "TOT" and len(parts) >= 2:
+        val = parts[1].upper()
+        if val == "INF" or val == "0":
+            tot_seconds = 0
+            tot_remaining = 0
+        else:
+            try:
+                v = int(val)
+                if v >= 0:
+                    tot_seconds = v
+                    tot_remaining = 0
+            except ValueError:
+                return "ERR INVALID_COMMAND\n"
+        print(f"   TOT set to {tot_seconds}s")
+        if tot_remaining > 0:
+            return f"TOT {tot_remaining}\n"
+        return "TOT INF\n" if tot_seconds == 0 else f"TOT {tot_seconds}\n"
+    elif cmd == "TOT?":
+        if tot_remaining > 0:
+            return f"TOT {tot_remaining}\n"
+        return "TOT INF\n" if tot_seconds == 0 else f"TOT {tot_seconds}\n"
     else:
         return "ERR INVALID_COMMAND\n"
 
 def handle_client(conn, addr):
+    global tot_remaining, relay_bitmap
     buf = b""
+    last_sec = time.time()
     try:
         while True:
-            data = conn.recv(1024)
-            if not data:
+            conn.settimeout(1.0)
+            try:
+                data = conn.recv(1024)
+            except socket.timeout:
+                data = None
+            except Exception:
                 break
-            buf += data
-            while b'\n' in buf:
-                line, buf = buf.split(b'\n', 1)
-                resp = handle_line(line.decode('ascii', errors='replace'), addr)
-                if resp:
-                    conn.sendall(resp.encode())
+
+            if data:
+                buf += data
+                while b'\n' in buf:
+                    line, buf = buf.split(b'\n', 1)
+                    resp = handle_line(line.decode('ascii', errors='replace'), addr)
+                    if resp:
+                        conn.sendall(resp.encode())
+
+            # TOT countdown
+            now = time.time()
+            if tot_remaining > 0 and now - last_sec >= 1.0:
+                last_sec = now
+                tot_remaining -= 1
+                if tot_remaining == 0:
+                    apply_bitmap(0x00)
+                    print(f"[{addr}] TOT EXPIRED — forcing relays off")
+                    conn.sendall(b"TOT 0\n")
     except Exception as e:
         print(f"[{addr}] Error: {e}")
     finally:

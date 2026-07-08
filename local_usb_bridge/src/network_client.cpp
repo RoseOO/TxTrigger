@@ -325,6 +325,8 @@ static bool     usbMounted  = false;
 static bool     usbLockedOut = false;
 static uint32_t lastLedFlashMs = 0;
 static bool     ledPhase = false;
+static bool     totExpired     = false;
+static uint32_t totExpiredMs   = 0;
 
 void networkLedBoot()
 {
@@ -367,6 +369,30 @@ static void setLed(uint32_t color)
 static void updateLed()
 {
     bool anyRelayOn = (confirmedRelayBitmap != 0x00);
+
+    // Detect TOT expiry: was counting down, now at 0 with all relays off
+    static uint32_t prevTot = 0;
+    if (prevTot > 0 && totRemaining == 0 && !anyRelayOn && !totInfinite) {
+        totExpired = true;
+        totExpiredMs = millis();
+    }
+    prevTot = totRemaining;
+
+    // TOT expiry flash: rapidly flash green for 2 seconds
+    if (totExpired) {
+        if (millis() - totExpiredMs < 2000) {
+            if (millis() - lastLedFlashMs >= 150) {
+                lastLedFlashMs = millis();
+                ledPhase = !ledPhase;
+                setLed(ledPhase ? LED_GREEN : LED_OFF);
+            }
+        } else {
+            totExpired = false;
+            ledPhase = false;
+            lastLedColor = 0xFFFFFFFF; // force update
+        }
+        return;
+    }
 
     if (usbLockedOut) {
         // USB disconnect lockout — flash red/amber

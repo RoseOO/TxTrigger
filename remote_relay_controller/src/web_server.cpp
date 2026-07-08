@@ -52,6 +52,7 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   <div class="status"><span class="label">mDNS</span><span class="value" id="mdns">sdrrelay.local</span></div>
   <div class="status"><span class="label">Relay State</span><span class="value" id="stateBits">0000</span></div>
   <div class="status"><span class="label">Fail-safe</span><span class="value" id="failsafe">OK</span></div>
+  <div class="status"><span class="label">TOT</span><span class="value" id="tot">--</span></div>
 </div>
 <div class="card">
   <h2>Relays</h2>
@@ -78,6 +79,9 @@ function state(){
       (d.bitmap&8?'1':'0')+(d.bitmap&4?'1':'0')+(d.bitmap&2?'1':'0')+(d.bitmap&1?'1':'0');
     document.getElementById('failsafe').textContent = d.failsafe?'OK':'TRIGGERED';
     document.getElementById('failsafe').className = 'value '+(d.failsafe?'on':'off');
+    let totEl = document.getElementById('tot');
+    if(d.totSet==0){ totEl.textContent = 'INF'; totEl.className = 'value on'; }
+    else { totEl.textContent = d.totRemaining+'s / '+d.totSet+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
     document.getElementById('uptime').textContent = d.uptime+'s';
     let names = ['Relay 1 (PTT)','Relay 2 (AMP)','Relay 3 (Spare)','Relay 4 (Spare)'];
     let r = document.getElementById('relays');

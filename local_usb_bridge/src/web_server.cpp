@@ -78,6 +78,7 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   <div class="status"><span class="label">Desired</span><span class="value" id="desired">0000</span></div>
   <div class="status"><span class="label">Confirmed</span><span class="value" id="confirmed">0000</span></div>
   <div class="status"><span class="label">Lockout</span><span class="value" id="lockout">--</span></div>
+  <div class="status"><span class="label">TOT</span><span class="value" id="tot">--</span></div>
 </div>
 <div class="card">
   <h2>Relay State</h2>
@@ -123,6 +124,9 @@ function state(){
     document.getElementById('lockout').textContent = d.lockout?'LOCKED':'OK';
     document.getElementById('lockout').className = 'value '+(d.lockout?'off':'on');
     document.getElementById('resetCard').style.display = d.lockout?'block':'none';
+    let totEl = document.getElementById('tot');
+    if(d.totInfinite){ totEl.textContent = 'INF'; totEl.className = 'value on'; }
+    else { totEl.textContent = d.totRemaining+'s / '+d.totSet+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
     document.getElementById('uptime').textContent = d.uptime + 's';
     let r = document.getElementById('relays');
     r.innerHTML = d.relays.map((st,i)=>{
