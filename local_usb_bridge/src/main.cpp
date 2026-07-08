@@ -22,8 +22,7 @@ public:
     }
     uint16_t _onGetFeature(uint8_t, uint8_t* buf, uint16_t len) override {
         memset(buf, 0, len);
-        // dcttech: relay bitmap at byte 7 (matching reference firmware)
-        if (len > 7) buf[7] = networkGetConfirmedBitmap();
+        if (len > 7) buf[7] = networkGetDesiredBitmap();  // immediate state for SDR Console
         return len;
     }
     void _onSetFeature(uint8_t rid, const uint8_t* buf, uint16_t len) override {

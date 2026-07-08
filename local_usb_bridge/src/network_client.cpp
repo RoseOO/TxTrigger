@@ -304,14 +304,14 @@ static void checkHeartbeat()
 
 // ── RGB LED (WS2812 NeoPixel) status ────────────────────────────────────
 
-// Colour helpers: NeoPixel uses RGB byte order (see RGB_LED_ORDER in config.h)
+// Colour helpers: Adafruit_NeoPixel Color(r,g,b) always takes RGB — library reorders per NEO_xxx
 #define LED_RED     pixels.Color(255, 0, 0)
 #define LED_GREEN   pixels.Color(0, 255, 0)
-#define LED_AMBER   pixels.Color(255, 64, 0)
+#define LED_AMBER   pixels.Color(255, 32, 0)
 #define LED_MAGENTA pixels.Color(255, 0, 128)
 #define LED_OFF     pixels.Color(0, 0, 0)
 
-static Adafruit_NeoPixel pixels(RGB_LED_COUNT, RGB_LED_PIN, NEO_BRG + NEO_KHZ800);
+static Adafruit_NeoPixel pixels(RGB_LED_COUNT, RGB_LED_PIN, NEO_GRB + NEO_KHZ800);
 static uint32_t lastLedMs   = 0;
 static uint32_t ledInterval = 1000;
 static bool     ledPhase    = false;

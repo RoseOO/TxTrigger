@@ -58,8 +58,8 @@ static int RGB_LED_COUNT  = 1;
 // ── Relay Names (shown in web UI) ─────────────────────────────────────
 
 static const char* RELAY_NAMES[] = {
-    "Relay 1 (PTT)",
-    "Relay 2 (AMP)",
+    "Relay 1 (PTT AMP)",
+    "Relay 2 (LNA)",
     "Relay 3 (Spare)",
     "Relay 4 (Spare)",
 };
