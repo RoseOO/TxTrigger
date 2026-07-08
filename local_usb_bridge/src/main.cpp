@@ -23,6 +23,14 @@ public:
     uint16_t _onGetFeature(uint8_t, uint8_t* buf, uint16_t len) override {
         if (!usbMnt) { usbMnt = true; networkSetUsbMounted(true); }
         memset(buf, 0, len);
+        // byte 0 = 0x00 (passes DLL "wrong report" check)
+        // bytes 1-5 = fake serial "A0001" (DLL scans for non-zero data here)
+        if (len > 1) buf[1] = 'A';
+        if (len > 2) buf[2] = '0';
+        if (len > 3) buf[3] = '0';
+        if (len > 4) buf[4] = '0';
+        if (len > 5) buf[5] = '1';
+        // byte 7 = relay bitmap (where DLL ultimately reads state)
         if (len > 7) buf[7] = networkGetDesiredBitmap();
         return len;
     }
