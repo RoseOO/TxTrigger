@@ -116,20 +116,24 @@ void loop()
 
 // ── USB fail-safe: force relays off on disconnect ──────────────────────
 
-extern "C" void tud_umount_cb(void)
+static void onUsbUnmount()
 {
-    if (SERIAL_DEBUG) Serial.println("!!! USB DISCONNECTED — forcing relays off");
+    if (SERIAL_DEBUG) Serial.println("!!! USB DISCONNECTED");
     desiredRelayBitmap = 0x00;
     networkPushEvent(EVENT_ALL, 0, 0);
     usbMnt = false;
     networkSetUsbMounted(false);
+    webServerLogHidCommand("!!! USB DISCONNECTED — forcing relays off");
 }
 
-extern "C" void tud_mount_cb(void)
+static void onUsbMount()
 {
     if (SERIAL_DEBUG) Serial.println("USB mounted");
     usbMnt = true;
     networkSetUsbMounted(true);
-    // Restore relay state — send ALL OFF to remote as safety, then let SDR Console take over
     networkPushEvent(EVENT_ALL, 0, 0);
+    webServerLogHidCommand("USB mounted — device ready");
 }
+
+extern "C" void tud_umount_cb(void) { onUsbUnmount(); }
+extern "C" void tud_mount_cb(void)   { onUsbMount(); }
