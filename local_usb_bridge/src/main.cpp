@@ -11,6 +11,7 @@
 
 static bool usbMnt = false;
 static bool usbLockout = false;
+static uint32_t bootTime = 0;
 
 void sendHidStateToHost(uint8_t) { /* no Input report in descriptor */ }
 
@@ -94,6 +95,7 @@ static bool initUsbHid()
 void setup()
 {
     Serial.begin(115200);
+    bootTime = millis();
     if (SERIAL_DEBUG) {
         delay(500);
         Serial.println("\n=== SDR USB HID Bridge ===");
@@ -115,6 +117,9 @@ void loop()
 
 extern "C" void tud_umount_cb(void)
 {
+    if (millis() - bootTime < 5000) return;  // grace period for enumeration
+    if (usbLockout) return;                    // already locked out
+
     desiredRelayBitmap = 0x00;
     networkPushEvent(EVENT_ALL, 0, 0);
     usbMnt = false;
