@@ -3,6 +3,9 @@
 #include "network_client.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
+#include <Preferences.h>
+
+static Preferences prefs;
 
 extern bool isUsbLockedOut();
 
@@ -279,7 +282,12 @@ void webServerInit()
     server.on("/api/tot", HTTP_GET, [](AsyncWebServerRequest* request) {
         if (request->hasParam("v")) {
             int v = request->getParam("v")->value().toInt();
-            if (v >= 0) { networkSendTot((uint32_t)v); request->send(200, "text/plain", "OK"); return; }
+            if (v >= 0) {
+                prefs.putUInt("tot_sec", (uint32_t)v);
+                networkSendTot((uint32_t)v);
+                request->send(200, "text/plain", "OK");
+                return;
+            }
         }
         request->send(400, "text/plain", "ERR");
     });

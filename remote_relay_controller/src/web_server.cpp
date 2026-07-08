@@ -4,9 +4,11 @@
 #include "tcp_server.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
+#include <Preferences.h>
 
 static AsyncWebServer server(WEB_SERVER_PORT);
 static unsigned long startTime = 0;
+static Preferences prefs;
 
 static const char HTML_HEAD[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -169,6 +171,13 @@ void webServerInit()
 {
     startTime = millis();
 
+    // Load persisted TOT
+    prefs.begin("sdrrelay", false);
+    uint32_t saved = prefs.getUInt("tot_sec", 0xFFFFFFFF);
+    if (saved != 0xFFFFFFFF) {
+        totSetSecondsVal(saved);
+    }
+
     server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
         request->send(200, "text/html", HTML_HEAD);
     });
@@ -189,7 +198,11 @@ void webServerInit()
     server.on("/api/tot", HTTP_GET, [](AsyncWebServerRequest* request) {
         if (request->hasParam("v")) {
             int v = request->getParam("v")->value().toInt();
-            if (v >= 0) { totSetSecondsVal((uint32_t)v); request->send(200, "text/plain", "OK"); return; }
+            if (v >= 0) {
+                totSetSecondsVal((uint32_t)v);
+                prefs.putUInt("tot_sec", (uint32_t)v);
+                request->send(200, "text/plain", "OK"); return;
+            }
         }
         request->send(400, "text/plain", "ERR");
     });

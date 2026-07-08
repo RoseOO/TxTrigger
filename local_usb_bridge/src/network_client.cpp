@@ -311,14 +311,18 @@ static void checkHeartbeat()
         int len = protocolBuildPing(cmd, sizeof(cmd));
 
         if (sendLine(cmd, len)) {
+            // Read all available responses (not just PONG — may include TOT/STATE)
             char resp[MAX_RESPONSE_LENGTH + 1];
-            if (readLine(resp, sizeof(resp), 1000)) {
-                if (!protocolIsPong(resp) && SERIAL_DEBUG) {
-                    Serial.printf("Heartbeat unexpected response: %s", resp);
+            while (tcpClient.available() > 0) {
+                if (readLine(resp, sizeof(resp), 200)) {
+                    if (protocolParseTot(resp, &totRemaining, &totInfinite)) {
+                        // TOT update from remote
+                    } else if (protocolParseState(resp, &confirmedRelayBitmap)) {
+                        // State update
+                    }
                 }
             }
         } else {
-            // Send failed — connection lost
             if (SERIAL_DEBUG) Serial.println("Heartbeat send failed, disconnecting");
             disconnectRemote();
         }

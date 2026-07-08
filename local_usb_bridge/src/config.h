@@ -43,7 +43,7 @@ static uint32_t COMMAND_QUEUE_SIZE     = 16;
 
 // Maximum seconds relays can stay ON. Sent to remote on connect.
 // Remote enforces the countdown and shuts off relays when expired.
-// 0 = infinite (no timeout).
+// 0 = infinite (no timeout).  Stored persistently via ESP32 Preferences.
 static uint32_t TOT_SECONDS = 300;
 
 // ── Fail-safe Behaviour ────────────────────────────────────────────────
