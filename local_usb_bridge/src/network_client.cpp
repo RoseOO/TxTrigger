@@ -180,9 +180,12 @@ static bool connectToRemote()
     int len = protocolBuildAll(cmd, sizeof(cmd), 0);
     sendLine(cmd, len);
 
-    // Send TOT configuration to remote
+    // Sync TOT with remote: send our default, then read actual state back
     len = protocolBuildTot(cmd, sizeof(cmd), TOT_SECONDS);
     sendLine(cmd, len);
+    if (readLine(resp, sizeof(resp), 1000)) {
+        protocolParseTot(resp, &totRemaining, &totInfinite);
+    }
 
     if (SERIAL_DEBUG) Serial.println("Remote handshake successful");
     return true;
