@@ -48,7 +48,7 @@ static bool RESTORE_ON_RECONNECT = false;
 // ── Debug Configuration ────────────────────────────────────────────────
 
 // Enable serial debug output
-static bool SERIAL_DEBUG = true;
+static bool SERIAL_DEBUG = false;
 
 // ── LED Pin Configuration ──────────────────────────────────────────────
 

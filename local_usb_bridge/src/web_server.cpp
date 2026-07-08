@@ -120,9 +120,9 @@ function state(){
       (d.desired&8?'1':'0')+(d.desired&4?'1':'0')+(d.desired&2?'1':'0')+(d.desired&1?'1':'0');
     document.getElementById('confirmed').textContent = 
       (d.confirmed&8?'1':'0')+(d.confirmed&4?'1':'0')+(d.confirmed&2?'1':'0')+(d.confirmed&1?'1':'0');
-    document.getElementById('lockout').textContent = d.lockout=='true'?'LOCKED':'OK';
-    document.getElementById('lockout').className = 'value '+(d.lockout=='true'?'off':'on');
-    document.getElementById('resetCard').style.display = d.lockout=='true'?'block':'none';
+    document.getElementById('lockout').textContent = d.lockout?'LOCKED':'OK';
+    document.getElementById('lockout').className = 'value '+(d.lockout?'off':'on');
+    document.getElementById('resetCard').style.display = d.lockout?'block':'none';
     document.getElementById('uptime').textContent = d.uptime + 's';
     let r = document.getElementById('relays');
     r.innerHTML = d.relays.map((st,i)=>{
