@@ -41,6 +41,9 @@ public:
             uint8_t relay = buf[1];    // relay number 1-8
             if ((cmd == 0xFF || cmd == 0xFD) && relay >= 1 && relay <= 8) {
                 bool on = (cmd == 0xFF);
+                // Update desired bitmap immediately so _onGetFeature returns correct state
+                if (on) desiredRelayBitmap |=  (1 << (relay - 1));
+                else    desiredRelayBitmap &= ~(1 << (relay - 1));
                 networkPushEvent(EVENT_SET_RELAY, relay, on ? 1 : 0);
                 char tmp[64];
                 snprintf(tmp, sizeof(tmp), "CMD  Relay %u %s", relay, on?"ON":"OFF");
@@ -52,6 +55,8 @@ public:
         if (!usbMnt) { usbMnt = true; networkSetUsbMounted(true); }
         if (len >= 3 && buf[0] == 0x00 && buf[2] >= 1 && buf[2] <= 8) {
             bool on = (buf[1] == 0xFF);
+            if (on) desiredRelayBitmap |=  (1 << (buf[2] - 1));
+            else    desiredRelayBitmap &= ~(1 << (buf[2] - 1));
             networkPushEvent(EVENT_SET_RELAY, buf[2], on ? 1 : 0);
             char tmp[64];
             snprintf(tmp, sizeof(tmp), "CMD  Relay %u %s", buf[2], on?"ON":"OFF");
