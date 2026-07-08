@@ -424,9 +424,15 @@ static void updateLed()
 {
     bool anyRelayOn = (confirmedRelayBitmap != 0x00);
 
-    // Local TOT countdown — start when relays ON, decrement every second
+    // Local TOT countdown — start when relays ON, stop/reset when all OFF
     static bool wasRelayOn = false;
     static uint32_t lastTotTick = 0;
+    if (!anyRelayOn && wasRelayOn) {
+        // All relays turned OFF — stop and reset TOT
+        totRemaining = 0;
+        totWasCountingDown = false;
+        totExpired = false;
+    }
     if (anyRelayOn && !wasRelayOn && totSetSecs > 0) {
         // Relays just turned ON — start TOT countdown
         totRemaining = totSetSecs;
