@@ -34,6 +34,9 @@ const char* networkGetRemoteAddr();
 uint32_t networkGetTotRemaining();
 bool networkIsTotInfinite();
 
+// Send a TOT command to the remote
+void networkSendTot(uint32_t seconds);
+
 // ── LED status ─────────────────────────────────────────────────────────
 
 // Call from setup() to show boot state before network task starts

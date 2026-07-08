@@ -79,6 +79,11 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   <div class="status"><span class="label">Confirmed</span><span class="value" id="confirmed">0000</span></div>
   <div class="status"><span class="label">Lockout</span><span class="value" id="lockout">--</span></div>
   <div class="status"><span class="label">TOT</span><span class="value" id="tot">--</span></div>
+  <div class="status">
+    <span class="label">Set TOT (s)</span>
+    <input id="totIn" type="number" min="0" value="300" style="width:80px;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:4px">
+    <button class="btn-cmd" onclick="setTot()">Set</button>
+  </div>
 </div>
 <div class="card">
   <h2>Relay State</h2>
@@ -126,7 +131,7 @@ function state(){
     document.getElementById('resetCard').style.display = d.lockout?'block':'none';
     let totEl = document.getElementById('tot');
     if(d.totInfinite){ totEl.textContent = 'INF'; totEl.className = 'value on'; }
-    else { totEl.textContent = d.totRemaining+'s / '+d.totSet+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
+    else { totEl.textContent = d.totRemaining+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
     document.getElementById('uptime').textContent = d.uptime + 's';
     let r = document.getElementById('relays');
     r.innerHTML = d.relays.map((st,i)=>{
@@ -143,6 +148,10 @@ function cmd(c){
   fetch('/api/cmd?c='+c).then(r=>r.text()).then(t=>{
     if(t==='OK') state();
   });
+}
+function setTot(){
+  let v = document.getElementById('totIn').value;
+  fetch('/api/tot?v='+v).then(r=>r.text()).then(state());
 }
 function resetLockout(){
   if(confirm('Reset ESP32? Relays will stay off.')){
@@ -181,7 +190,6 @@ static String buildStateJson()
     json += "\"desired\":"     + String(desired) + ",";
     json += "\"confirmed\":"   + String(confirmed) + ",";
     json += "\"lockout\":"    + String(isUsbLockedOut() ? "true" : "false") + ",";
-    json += "\"totSet\":"     + String(TOT_SECONDS) + ",";
     json += "\"totRemaining\":" + String(networkGetTotRemaining()) + ",";
     json += "\"totInfinite\":" + String(networkIsTotInfinite() ? "true" : "false") + ",";
     json += "\"uptime\":"      + String((millis() - startTime) / 1000) + ",";
@@ -265,6 +273,15 @@ void webServerInit()
         request->send(200, "text/plain", "Resetting...");
         delay(100);
         ESP.restart();
+    });
+
+    // TOT set
+    server.on("/api/tot", HTTP_GET, [](AsyncWebServerRequest* request) {
+        if (request->hasParam("v")) {
+            int v = request->getParam("v")->value().toInt();
+            if (v >= 0) { networkSendTot((uint32_t)v); request->send(200, "text/plain", "OK"); return; }
+        }
+        request->send(400, "text/plain", "ERR");
     });
 
     // Debug log API

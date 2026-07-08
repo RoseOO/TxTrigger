@@ -53,6 +53,11 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   <div class="status"><span class="label">Relay State</span><span class="value" id="stateBits">0000</span></div>
   <div class="status"><span class="label">Fail-safe</span><span class="value" id="failsafe">OK</span></div>
   <div class="status"><span class="label">TOT</span><span class="value" id="tot">--</span></div>
+  <div class="status">
+    <span class="label">Set TOT (s)</span>
+    <input id="totIn" type="number" min="0" value="300" style="width:80px;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:4px">
+    <button class="btn-cmd" onclick="setTot()">Set</button>
+  </div>
 </div>
 <div class="card">
   <h2>Relays</h2>
@@ -81,7 +86,7 @@ function state(){
     document.getElementById('failsafe').className = 'value '+(d.failsafe?'on':'off');
     let totEl = document.getElementById('tot');
     if(d.totSet==0){ totEl.textContent = 'INF'; totEl.className = 'value on'; }
-    else { totEl.textContent = d.totRemaining+'s / '+d.totSet+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
+    else { totEl.textContent = d.totRemaining+'s'; totEl.className = 'value '+(d.totRemaining>10?'on':'off'); }
     document.getElementById('uptime').textContent = d.uptime+'s';
     let names = ['Relay 1 (PTT)','Relay 2 (AMP)','Relay 3 (Spare)','Relay 4 (Spare)'];
     let r = document.getElementById('relays');
@@ -93,6 +98,10 @@ function state(){
       return '<div class="relay-row"><span class="name">'+names[i]+'</span><div class="toggle-group"><button class="btn-on" onclick="ctrl(\'R'+(i+1)+'ON\')">ON</button><button class="btn-off" onclick="ctrl(\'R'+(i+1)+'OFF\')">OFF</button></div></div>';
     }).join('');
   });
+}
+function setTot(){
+  let v = document.getElementById('totIn').value;
+  fetch('/api/tot?v='+v).then(r=>r.text()).then(state);
 }
 function ctrl(c){
   fetch('/api/cmd?c='+c).then(r=>r.text()).then(t=>{

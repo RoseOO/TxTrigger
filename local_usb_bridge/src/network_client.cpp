@@ -17,7 +17,7 @@ bool    handshakeComplete    = false;
 char    remoteAddrStr[16]    = {0};
 uint16_t remotePort          = REMOTE_PORT;
 uint32_t totRemaining         = 0;
-bool     totInfinite          = true;
+bool     totInfinite          = (TOT_SECONDS == 0);
 
 // ── Internal state ─────────────────────────────────────────────────────
 
@@ -58,6 +58,19 @@ uint8_t networkGetConfirmedBitmap() { return confirmedRelayBitmap; }
 const char* networkGetRemoteAddr() { return remoteAddrStr; }
 uint32_t networkGetTotRemaining() { return totRemaining; }
 bool networkIsTotInfinite()       { return totInfinite; }
+
+void networkSendTot(uint32_t seconds)
+{
+    if (!tcpConnected || !tcpClient.connected()) return;
+    char cmd[MAX_COMMAND_LENGTH + 1];
+    int len = protocolBuildTot(cmd, sizeof(cmd), seconds);
+    sendLine(cmd, len);
+    // Read response
+    char resp[MAX_RESPONSE_LENGTH + 1];
+    if (readLine(resp, sizeof(resp), 1000)) {
+        protocolParseTot(resp, &totRemaining, &totInfinite);
+    }
+}
 
 // ── Wi-Fi connection ───────────────────────────────────────────────────
 
