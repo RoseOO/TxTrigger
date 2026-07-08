@@ -177,6 +177,7 @@ static bool connectToRemote()
     // The remote already clears relays on disconnect, but we explicitly
     // confirm the all-off state for safety.
     char cmd[MAX_COMMAND_LENGTH + 1];
+    char resp[MAX_RESPONSE_LENGTH + 1];
     int len = protocolBuildAll(cmd, sizeof(cmd), 0);
     sendLine(cmd, len);
 
