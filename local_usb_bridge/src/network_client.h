@@ -40,3 +40,4 @@ void networkLedInit();
 
 // Call when USB HID enumerates / disconnects so the LED can reflect USB state
 void networkSetUsbMounted(bool mounted);
+void networkSetUsbLockedOut(bool locked);

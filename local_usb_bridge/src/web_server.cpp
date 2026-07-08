@@ -75,6 +75,7 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   <div class="status"><span class="label">Handshake</span><span class="value" id="hs">--</span></div>
   <div class="status"><span class="label">Desired</span><span class="value" id="desired">0000</span></div>
   <div class="status"><span class="label">Confirmed</span><span class="value" id="confirmed">0000</span></div>
+  <div class="status"><span class="label">Lockout</span><span class="value" id="lockout">--</span></div>
 </div>
 <div class="card">
   <h2>Relay State</h2>
@@ -95,6 +96,11 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   <h2>Debug Log</h2>
   <div class="log" id="log"><div>No commands yet</div></div>
 </div>
+<div class="card" id="resetCard" style="display:none">
+  <h2 style="color:#f85149">USB Disconnected — Locked Out</h2>
+  <p style="color:#8b949e">Relays forced off. Reconnect USB and click reset.</p>
+  <button class="btn-off" onclick="resetLockout()" style="width:100%">Reset ESP32</button>
+</div>
 <div class="footer refresh">
   <span id="uptime">--</span> &middot; <a href="javascript:location.reload()">Refresh</a>
 </div>
@@ -112,6 +118,9 @@ function state(){
       (d.desired&8?'1':'0')+(d.desired&4?'1':'0')+(d.desired&2?'1':'0')+(d.desired&1?'1':'0');
     document.getElementById('confirmed').textContent = 
       (d.confirmed&8?'1':'0')+(d.confirmed&4?'1':'0')+(d.confirmed&2?'1':'0')+(d.confirmed&1?'1':'0');
+    document.getElementById('lockout').textContent = d.lockout=='true'?'LOCKED':'OK';
+    document.getElementById('lockout').className = 'value '+(d.lockout=='true'?'off':'on');
+    document.getElementById('resetCard').style.display = d.lockout=='true'?'block':'none';
     document.getElementById('uptime').textContent = d.uptime + 's';
     let r = document.getElementById('relays');
     r.innerHTML = d.relays.map((st,i)=>{
@@ -128,6 +137,11 @@ function cmd(c){
   fetch('/api/cmd?c='+c).then(r=>r.text()).then(t=>{
     if(t==='OK') state();
   });
+}
+function resetLockout(){
+  if(confirm('Reset ESP32? Relays will stay off.')){
+    fetch('/api/reset').then(()=>{document.body.innerHTML='<h1 style=color:#58a6ff>Resetting...</h1>'});
+  }
 }
 function fetchLog(){
   fetch('/api/log').then(r=>r.text()).then(t=>{
@@ -160,6 +174,7 @@ static String buildStateJson()
     json += "\"handshake\":"   + String(hs ? "true" : "false") + ",";
     json += "\"desired\":"     + String(desired) + ",";
     json += "\"confirmed\":"   + String(confirmed) + ",";
+    json += "\"lockout\":"    + String(isUsbLockedOut() ? "true" : "false") + ",";
     json += "\"uptime\":"      + String((millis() - startTime) / 1000) + ",";
     json += "\"names\":[";
     for (int i = 0; i < 4; i++) {
@@ -234,6 +249,13 @@ void webServerInit()
         } else {
             request->send(503, "text/plain", "ERR QUEUE_FULL");
         }
+    });
+
+    // Reset ESP32
+    server.on("/api/reset", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "text/plain", "Resetting...");
+        delay(100);
+        ESP.restart();
     });
 
     // Debug log API

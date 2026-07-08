@@ -10,6 +10,7 @@
 #include "USBHID.h"
 
 static bool usbMnt = false;
+static bool usbLockout = false;
 
 void sendHidStateToHost(uint8_t) { /* no Input report in descriptor */ }
 
@@ -21,27 +22,25 @@ public:
         return sizeof(HID_REPORT_DESCRIPTOR);
     }
     uint16_t _onGetFeature(uint8_t, uint8_t* buf, uint16_t len) override {
+        if (usbLockout) return 0;  // refuse all I/O during lockout
         if (!usbMnt) { usbMnt = true; networkSetUsbMounted(true); }
         memset(buf, 0, len);
-        // byte 0 = 0x00 (passes DLL "wrong report" check)
-        // bytes 1-5 = fake serial "A0001" (DLL scans for non-zero data here)
         if (len > 1) buf[1] = 'A';
         if (len > 2) buf[2] = '0';
         if (len > 3) buf[3] = '0';
         if (len > 4) buf[4] = '0';
         if (len > 5) buf[5] = '1';
-        // byte 7 = relay bitmap (where DLL ultimately reads state)
         if (len > 7) buf[7] = networkGetDesiredBitmap();
         return len;
     }
     void _onSetFeature(uint8_t rid, const uint8_t* buf, uint16_t len) override {
+        if (usbLockout) return;
         if (!usbMnt) { usbMnt = true; networkSetUsbMounted(true); }
         if (len >= 2) {
-            uint8_t cmd = buf[0];      // 0xFF=ON, 0xFD=OFF
-            uint8_t relay = buf[1];    // relay number 1-8
+            uint8_t cmd = buf[0];
+            uint8_t relay = buf[1];
             if ((cmd == 0xFF || cmd == 0xFD) && relay >= 1 && relay <= 8) {
                 bool on = (cmd == 0xFF);
-                // Update desired bitmap immediately so _onGetFeature returns correct state
                 if (on) desiredRelayBitmap |=  (1 << (relay - 1));
                 else    desiredRelayBitmap &= ~(1 << (relay - 1));
                 networkPushEvent(EVENT_SET_RELAY, relay, on ? 1 : 0);
@@ -52,15 +51,13 @@ public:
         }
     }
     void _onOutput(uint8_t rid, const uint8_t* buf, uint16_t len) override {
+        if (usbLockout) return;
         if (!usbMnt) { usbMnt = true; networkSetUsbMounted(true); }
         if (len >= 3 && buf[0] == 0x00 && buf[2] >= 1 && buf[2] <= 8) {
             bool on = (buf[1] == 0xFF);
             if (on) desiredRelayBitmap |=  (1 << (buf[2] - 1));
             else    desiredRelayBitmap &= ~(1 << (buf[2] - 1));
             networkPushEvent(EVENT_SET_RELAY, buf[2], on ? 1 : 0);
-            char tmp[64];
-            snprintf(tmp, sizeof(tmp), "CMD  Relay %u %s", buf[2], on?"ON":"OFF");
-            webServerLogHidCommand(tmp);
         }
     }
 
@@ -114,22 +111,27 @@ void loop()
     delay(500);
 }
 
-// ── USB disconnect fail-safe ────────────────────────────────────────
+// ── USB disconnect fail-safe — lockout until manual reset ───────────
 
-extern "C" void tud_suspend_cb(bool)
+extern "C" void tud_umount_cb(void)
 {
-    if (usbMnt) {
-        usbMnt = false;
-        networkSetUsbMounted(false);
-        desiredRelayBitmap = 0x00;
-        networkPushEvent(EVENT_ALL, 0, 0);
-        webServerLogHidCommand("USB SUSPENDED — forcing relays off");
-    }
+    desiredRelayBitmap = 0x00;
+    networkPushEvent(EVENT_ALL, 0, 0);
+    usbMnt = false;
+    usbLockout = true;
+    networkSetUsbMounted(false);
+    networkSetUsbLockedOut(true);
+    webServerLogHidCommand("!!! USB DISCONNECTED — lockout, relays off");
 }
 
-extern "C" void tud_resume_cb(void)
+// Called from web UI reset button
+void resetUsbLockout()
 {
+    usbLockout = false;
+    networkSetUsbLockedOut(false);
     usbMnt = true;
     networkSetUsbMounted(true);
-    webServerLogHidCommand("USB RESUMED");
+    webServerLogHidCommand("Lockout cleared — device reset");
 }
+
+bool isUsbLockedOut() { return usbLockout; }

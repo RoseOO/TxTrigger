@@ -312,6 +312,9 @@ static void checkHeartbeat()
 static Adafruit_NeoPixel pixels(RGB_LED_COUNT, RGB_LED_PIN, NEO_GRB + NEO_KHZ800);
 static uint32_t lastLedColor = 0xFFFFFFFF;  // force first update
 static bool     usbMounted  = false;
+static bool     usbLockedOut = false;
+static uint32_t lastLedFlashMs = 0;
+static bool     ledPhase = false;
 
 void networkLedBoot()
 {
@@ -337,6 +340,11 @@ void networkSetUsbMounted(bool mounted)
     usbMounted = mounted;
 }
 
+void networkSetUsbLockedOut(bool locked)
+{
+    usbLockedOut = locked;
+}
+
 static void setLed(uint32_t color)
 {
     if (color != lastLedColor) {
@@ -350,7 +358,14 @@ static void updateLed()
 {
     bool anyRelayOn = (confirmedRelayBitmap != 0x00);
 
-    if (!usbMounted) {
+    if (usbLockedOut) {
+        // USB disconnect lockout — flash red/amber
+        if (millis() - lastLedFlashMs >= 300) {
+            lastLedFlashMs = millis();
+            ledPhase = !ledPhase;
+            setLed(ledPhase ? LED_RED : LED_AMBER);
+        }
+    } else if (!usbMounted) {
         setLed(LED_AMBER);          // waiting for USB host
     } else if (!networkReady) {
         setLed(LED_AMBER);          // booting / Wi-Fi connecting
