@@ -70,6 +70,8 @@ void networkSendTot(uint32_t seconds)
 {
     totSetSecs = seconds;
     totInfinite = (seconds == 0);
+    totExpired = false;  // reset any pending expiry flash
+    totWasCountingDown = false;
     if (!tcpConnected || !tcpClient.connected()) return;
     char cmd[MAX_COMMAND_LENGTH + 1];
     int len = protocolBuildTot(cmd, sizeof(cmd), seconds);
@@ -414,14 +416,12 @@ static void updateLed()
 {
     bool anyRelayOn = (confirmedRelayBitmap != 0x00);
 
-    // Track whether TOT is actively counting down
-    if (totRemaining > 0 && !totInfinite) totWasCountingDown = true;
-
     // Local TOT countdown — decrement every second when relays are ON
     static uint32_t lastTotTick = 0;
     if (anyRelayOn && totRemaining > 0 && !totInfinite && millis() - lastTotTick >= 1000) {
         lastTotTick = millis();
         totRemaining--;
+        totWasCountingDown = true;  // only set when actively counting down
     }
 
     // TOT expiry flash: rapidly flash green for 2 seconds
