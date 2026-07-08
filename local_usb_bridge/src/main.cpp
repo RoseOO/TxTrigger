@@ -111,22 +111,25 @@ void setup()
 
 void loop()
 {
-    static bool wasMounted = false;
-    bool mounted = tud_mounted();
-    
-    if (wasMounted && !mounted) {
-        if (SERIAL_DEBUG) Serial.println("USB DISCONNECTED — forcing relays off");
-        webServerLogHidCommand("USB DISCONNECTED — forcing relays off");
-        desiredRelayBitmap = 0x00;
-        networkPushEvent(EVENT_ALL, 0, 0);
+    delay(500);
+}
+
+// ── USB disconnect fail-safe ────────────────────────────────────────
+
+extern "C" void tud_suspend_cb(bool)
+{
+    if (usbMnt) {
         usbMnt = false;
         networkSetUsbMounted(false);
-    } else if (!wasMounted && mounted) {
-        if (SERIAL_DEBUG) Serial.println("USB reconnected");
-        webServerLogHidCommand("USB reconnected");
-        usbMnt = true;
-        networkSetUsbMounted(true);
+        desiredRelayBitmap = 0x00;
+        networkPushEvent(EVENT_ALL, 0, 0);
+        webServerLogHidCommand("USB SUSPENDED — forcing relays off");
     }
-    wasMounted = mounted;
-    delay(500);
+}
+
+extern "C" void tud_resume_cb(void)
+{
+    usbMnt = true;
+    networkSetUsbMounted(true);
+    webServerLogHidCommand("USB RESUMED");
 }
