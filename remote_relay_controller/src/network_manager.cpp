@@ -3,10 +3,8 @@
 #include <ETH.h>
 #include <WiFi.h>
 #include <Preferences.h>
-#include <DNSServer.h>
 
 static NetState netState = NET_OFF;
-static DNSServer dnsServer;
 static bool ethReady = false;
 static bool meshAPActive = false;
 static char apSSID[32] = "SDR-Remote";
@@ -73,7 +71,7 @@ static void startMeshAP()
 {
     if (SERIAL_DEBUG) Serial.println("Starting mesh AP alongside Ethernet...");
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(MESH_SSID, MESH_PASS, 1, 0, 1);
+    WiFi.softAP(MESH_SSID, MESH_PASS, 1, 0, 4);
     meshAPActive = true;
     netState = NET_ETH_AP;
     if (SERIAL_DEBUG) {
@@ -113,13 +111,12 @@ static bool initWiFiSTA()
 
 static void initAPMode()
 {
-    if (SERIAL_DEBUG) Serial.printf("Starting config AP '%s'...\n", apSSID);
+    if (SERIAL_DEBUG) Serial.printf("Starting AP '%s'...\n", apSSID);
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(apSSID, apPass, 1, 0, 1);
-    dnsServer.start(53, "*", WiFi.softAPIP());
+    WiFi.softAP(apSSID, apPass, 1, 0, 4);
     netState = NET_AP;
     if (SERIAL_DEBUG) {
-        Serial.printf("AP '%s' started. IP: %s\n",
+        Serial.printf("AP '%s' ready. Open http://%s\n",
                       apSSID, WiFi.softAPIP().toString().c_str());
     }
 }
@@ -164,9 +161,7 @@ bool networkManagerInit()
 
 void networkManagerLoop()
 {
-    if (netState == NET_AP) {
-        dnsServer.processNextRequest();
-    }
+    // Captive portal DNS removed — navigate to AP IP directly
 }
 
 void networkSaveWiFi(const char* ssid, const char* pass)

@@ -6,7 +6,6 @@
 #include <WiFi.h>
 #include <WiFiClient.h>
 #include <ESPmDNS.h>
-#include <DNSServer.h>
 #include <Preferences.h>
 #include <Adafruit_NeoPixel.h>
 
@@ -90,7 +89,6 @@ void networkSendTot(uint32_t seconds)
 // ── Wi-Fi connection ───────────────────────────────────────────────────
 
 static NetStateLocal wifiState = NETL_OFF;
-static DNSServer dnsServer;
 static char apSSID[32] = "SDR-Local";
 static char apPass[32] = "sdlocal1";
 static const char MESH_SSID[] = "SDR-Mesh";
@@ -158,13 +156,12 @@ static bool connectWiFi()
 
 static void startAPMode()
 {
-    if (SERIAL_DEBUG) Serial.printf("Starting config AP '%s'...\n", apSSID);
+    if (SERIAL_DEBUG) Serial.printf("Starting AP '%s'...\n", apSSID);
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(apSSID, apPass, 1, 0, 1);
-    dnsServer.start(53, "*", WiFi.softAPIP());
+    WiFi.softAP(apSSID, apPass, 1, 0, 4);
     wifiState = NETL_AP;
     if (SERIAL_DEBUG) {
-        Serial.printf("AP '%s' started. IP: %s\n",
+        Serial.printf("AP '%s' ready. Open http://%s\n",
                       apSSID, WiFi.softAPIP().toString().c_str());
     }
 }
@@ -634,7 +631,7 @@ void networkTask(void* pvParameters)
 
     while (true) {
         if (wifiState == NETL_AP) {
-            dnsServer.processNextRequest();
+            // AP mode: no remote to connect to, just serve web UI
         } else {
             updateLed();
 

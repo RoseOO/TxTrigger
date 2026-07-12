@@ -327,7 +327,7 @@ void webServerInit()
             apInfo = "<div style='background:#1a2a3a;padding:10px;border-radius:6px;margin:12px 0'>"
                 "<p style='color:#58a6ff;font-weight:bold'>AP: " + String(apName) + "</p>"
                 "<p style='color:#8b949e;font-size:.85em'>Password: " + String(isMesh ? "sdrmesh1" : "sdlocal1") + "</p>"
-                "<p style='color:#8b949e;font-size:.85em'>IP: " + ip.toString() + "</p>"
+                "<p style='color:#8b949e;font-size:.85em'>Open: http://" + ip.toString() + "</p>"
                 "</div>";
         }
 

@@ -286,7 +286,7 @@ void webServerInit()
             apInfo = "<div style='background:#1a2a3a;padding:10px;border-radius:6px;margin:12px 0'>"
                 "<p style='color:#58a6ff;font-weight:bold'>AP: " + String(networkGetSSID()) + "</p>"
                 "<p style='color:#8b949e;font-size:.85em'>Password: " + String(st == NET_ETH_AP ? "sdrmesh1" : "sdremote1") + "</p>"
-                "<p style='color:#8b949e;font-size:.85em'>IP: " + networkGetIP().toString() + "</p>"
+                "<p style='color:#8b949e;font-size:.85em'>Open: http://" + networkGetIP().toString() + "</p>"
                 "</div>";
         } else {
             apInfo = "<p style='color:#8b949e;font-size:.85em;margin:12px 0'>IP: " + networkGetIP().toString() + "</p>";
