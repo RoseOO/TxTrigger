@@ -38,6 +38,16 @@ uint32_t networkGetTotSet();
 // Send a TOT command to the remote
 void networkSendTot(uint32_t seconds);
 
+// ── WiFi management ─────────────────────────────────────────────────────
+
+enum NetStateLocal { NETL_WIFI, NETL_AP, NETL_OFF };
+NetStateLocal networkGetWiFiState();
+const char* networkGetAPSSID();
+void networkSaveWiFi(const char* ssid, const char* pass);
+bool networkLoadWiFi(char* ssid, size_t ssidLen, char* pass, size_t passLen);
+void networkStartMesh();
+void networkJoinMesh();
+
 // ── LED status ─────────────────────────────────────────────────────────
 
 // Call from setup() to show boot state before network task starts

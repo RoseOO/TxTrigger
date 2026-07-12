@@ -12,6 +12,7 @@
 
 extern bool clientConnected;
 extern char clientAddrStr[16];
+extern bool webOverrideActive;
 
 // ── Task entry point ───────────────────────────────────────────────────
 
@@ -26,6 +27,15 @@ bool failsafeCheck();
 
 // Resets the heartbeat/activity timestamp (call when valid command received)
 void failsafeActivity();
+
+// Let web UI controls override fail-safe (no TCP client needed)
+void webOverrideSet(bool active);
+
+// Push a TOT update to the connected client (called from web UI)
+void tcpNotifyTot(uint32_t seconds);
+
+// Push current relay state to the connected client
+void tcpNotifyState();
 
 // ── Time-Out Timer (TOT) ────────────────────────────────────────────────
 

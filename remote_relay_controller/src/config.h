@@ -34,9 +34,9 @@ static int MAX_TCP_CLIENTS = 1;
 static uint8_t MOD_IO_ADDRESS            = 0x58;
 static uint8_t MOD_IO_SET_RELAYS_COMMAND = 0x10;
 
-// I2C pins (default for ESP32: SDA=21, SCL=22)
-static int I2C_SDA_PIN = 21;
-static int I2C_SCL_PIN = 22;
+// I2C pins for Olimex ESP32-POE-ISO UEXT: GPIO13=SDA(Pin6), GPIO16=SCL(Pin5)
+static int I2C_SDA_PIN = 13;
+static int I2C_SCL_PIN = 16;
 
 // Retry on I2C failure
 static int I2C_MAX_RETRIES     = 3;
@@ -48,7 +48,7 @@ static int I2C_RETRY_DELAY_MS  = 20;
 static uint32_t FAILSAFE_TIMEOUT_MS = 3000;
 
 // Interval at which the fail-safe task checks conditions (ms)
-static uint32_t FAILSAFE_CHECK_INTERVAL_MS = 100;
+static uint32_t FAILSAFE_CHECK_INTERVAL_MS = 1000;
 
 // ── Time-Out Timer (TOT) ──────────────────────────────────────────────
 
@@ -57,7 +57,8 @@ static uint32_t TOT_SECONDS = 300;
 
 // ── Debug Configuration ────────────────────────────────────────────────
 
-static bool SERIAL_DEBUG = true;
+// Serial debug output — set to false to silence
+static bool SERIAL_DEBUG = false;
 
 // ── LED Pin Configuration ──────────────────────────────────────────────
 
@@ -65,6 +66,15 @@ static bool SERIAL_DEBUG = true;
 // Adjust for your board
 static int LED_PIN_STATUS  = 4;
 static int LED_PIN_ACTIVITY = 5;
+
+// ── Relay Names (shown in web UI) ─────────────────────────────────────
+
+static const char* RELAY_NAMES[] = {
+    "Relay 1 (PTT AMP)",
+    "Relay 2 (LNA)",
+    "Relay 3 (Spare)",
+    "Relay 4 (Spare)",
+};
 
 // ── Web Server Configuration ───────────────────────────────────────────
 

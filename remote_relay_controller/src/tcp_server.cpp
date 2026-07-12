@@ -2,6 +2,7 @@
 #include "config.h"
 #include "protocol.h"
 #include "relay_controller.h"
+#include "web_server.h"
 #include <WiFi.h>
 #include <WiFiClient.h>
 #include <WiFiServer.h>
@@ -11,6 +12,7 @@
 
 bool clientConnected = false;
 char clientAddrStr[16] = {0};
+bool webOverrideActive = false;
 
 // ── Internal state ─────────────────────────────────────────────────────
 
@@ -18,6 +20,7 @@ static WiFiServer tcpServer(TCP_PORT);
 static WiFiClient activeClient;
 static uint32_t lastActivityMs = 0;
 static bool failsafeTriggered = false;
+static bool hadClient = false;
 
 // ── Time-Out Timer (TOT) state ──────────────────────────────────────
 
@@ -37,14 +40,24 @@ void failsafeActivity()
     lastActivityMs = millis();
 }
 
+void webOverrideSet(bool active)
+{
+    webOverrideActive = active;
+    if (active) {
+        failsafeActivity();
+        hadClient = false;
+    }
+}
+
 bool failsafeCheck()
 {
-    // Check if client is connected
     if (!clientConnected || !activeClient.connected()) {
-        return false;
+        if (hadClient) {
+            return false;
+        }
+        return webOverrideActive;
     }
 
-    // Check if network has link (Ethernet or Wi-Fi depending on config)
     if (strcmp(NETWORK_TYPE, "ethernet") == 0) {
         if (!ETH.linkUp()) {
             return false;
@@ -55,7 +68,6 @@ bool failsafeCheck()
         }
     }
 
-    // Check heartbeat/activity timeout
     if (millis() - lastActivityMs > FAILSAFE_TIMEOUT_MS) {
         if (SERIAL_DEBUG && !failsafeTriggered) {
             Serial.println("FAILSAFE: heartbeat timeout — forcing all relays off");
@@ -90,6 +102,7 @@ static void handleClient(WiFiClient& client)
                 if (SERIAL_DEBUG) {
                     Serial.printf("RX: %s\n", lineBuf);
                 }
+                webLog("RX", lineBuf);
 
                 // Parse the command
                 ParsedCommand cmd = protocolParseLine(lineBuf);
@@ -161,11 +174,11 @@ static void handleClient(WiFiClient& client)
                     }
                     case PCMD_TOT: {
                         totSetSecondsVal(cmd.totVal);
-                        len = protocolBuildTot(resp, sizeof(resp), totRemaining, totSetSeconds == 0);
+                        len = protocolBuildTot(resp, sizeof(resp), totRemaining, totSetSeconds == 0, totSetSeconds);
                         break;
                     }
                     case PCMD_TOTQ: {
-                        len = protocolBuildTot(resp, sizeof(resp), totRemaining, totSetSeconds == 0);
+                        len = protocolBuildTot(resp, sizeof(resp), totRemaining, totSetSeconds == 0, totSetSeconds);
                         break;
                     }
                     default: {
@@ -179,6 +192,7 @@ static void handleClient(WiFiClient& client)
                         resp[len] = '\0';
                         Serial.printf("TX: %s", resp);
                     }
+                    webLog("TX", resp);
                 }
             }
 
@@ -264,6 +278,8 @@ void tcpServerTask(void* pvParameters)
                     activeClient.setNoDelay(true);
                     activeClient.setTimeout(500);
                     clientConnected = true;
+                    hadClient = true;
+                    webOverrideActive = false;
                     failsafeActivity();
                     failsafeTriggered = false;
 
@@ -295,12 +311,22 @@ void tcpServerTask(void* pvParameters)
 
         // Fail-safe check (relays off if conditions violated)
         if (!failsafeCheck()) {
+            if (clientConnected) {
+                // Dead client: TCP hasn't detected disconnect yet.
+                // Force-close so a new client can connect.
+                if (SERIAL_DEBUG) {
+                    Serial.println("FAILSAFE: disconnecting stale client");
+                }
+                webLog("FS", "Disc stale client");
+                disconnectClient();
+            }
             if (!failsafeTriggered) {
                 relayAllOff();
                 failsafeTriggered = true;
                 if (SERIAL_DEBUG) {
                     Serial.println("FAILSAFE: force all relays off");
                 }
+                webLog("FS", "Force relays off");
             }
         } else {
             failsafeTriggered = false;
@@ -317,7 +343,7 @@ void tcpServerTask(void* pvParameters)
                     relayAllOff();
                     if (clientConnected && activeClient.connected()) {
                         char buf[64]; int len;
-                        len = protocolBuildTot(buf, sizeof(buf), 0, false);
+                        len = protocolBuildTot(buf, sizeof(buf), 0, false, totSetSeconds);
                         activeClient.write((const uint8_t*)buf, len);
                         len = protocolBuildState(buf, sizeof(buf), relayBitmap);
                         activeClient.write((const uint8_t*)buf, len);
@@ -327,5 +353,24 @@ void tcpServerTask(void* pvParameters)
         }
 
         vTaskDelay(pdMS_TO_TICKS(FAILSAFE_CHECK_INTERVAL_MS));
+    }
+}
+
+void tcpNotifyTot(uint32_t seconds)
+{
+    totSetSecondsVal(seconds);
+    if (clientConnected && activeClient.connected()) {
+        char buf[64];
+        int len = protocolBuildTot(buf, sizeof(buf), totRemaining, totSetSeconds == 0, totSetSeconds);
+        activeClient.write((const uint8_t*)buf, len);
+    }
+}
+
+void tcpNotifyState()
+{
+    if (clientConnected && activeClient.connected()) {
+        char buf[64];
+        int len = protocolBuildState(buf, sizeof(buf), relayBitmap);
+        activeClient.write((const uint8_t*)buf, len);
     }
 }

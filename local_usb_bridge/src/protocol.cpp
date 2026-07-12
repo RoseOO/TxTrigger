@@ -44,12 +44,15 @@ bool protocolIsOk(const char* line)
 
 bool protocolParseState(const char* line, uint8_t* stateOut)
 {
-    // Expected: "STATE XXXX"
-    if (!startsWith(line, "STATE ")) return false;
-    if (strlen(line) < 10) return false;  // "STATE XXXX"
+    return protocolParseStateEx(line, stateOut, nullptr, nullptr);
+}
 
-    const char* hex = line + 6; // skip "STATE "
-    // Validate four hex digits
+bool protocolParseStateEx(const char* line, uint8_t* stateOut, uint32_t* totRemainingOut, uint32_t* totSetOut)
+{
+    if (!startsWith(line, "STATE ")) return false;
+    if (strlen(line) < 10) return false;
+
+    const char* hex = line + 6;
     for (int i = 0; i < 4; i++) {
         char c = hex[i];
         if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'))) {
@@ -59,7 +62,6 @@ bool protocolParseState(const char* line, uint8_t* stateOut)
 
     if (stateOut) {
         unsigned int val = 0;
-        // Parse our nibble order: R4 R3 R2 R1 -> convert to bitmap R4|R3|R2|R1
         for (int i = 0; i < 4; i++) {
             char c = hex[i];
             uint8_t nibble = (c >= '0' && c <= '9') ? (c - '0') :
@@ -69,6 +71,23 @@ bool protocolParseState(const char* line, uint8_t* stateOut)
         }
         *stateOut = (uint8_t)val;
     }
+
+    if (totRemainingOut || totSetOut) {
+        const char* p = hex + 4;
+        while (*p == ' ') p++;
+        if (*p) {
+            char* end;
+            long remaining = strtol(p, &end, 10);
+            if (end != p && totRemainingOut) *totRemainingOut = (uint32_t)remaining;
+            p = end;
+            while (*p == ' ') p++;
+            if (*p) {
+                long totset = strtol(p, &end, 10);
+                if (end != p && totSetOut) *totSetOut = (uint32_t)totset;
+            }
+        }
+    }
+
     return true;
 }
 
@@ -90,6 +109,11 @@ int protocolBuildTot(char* out, size_t outSize, uint32_t seconds)
         return snprintf(out, outSize, "TOT %u\n", seconds);
 }
 
+int protocolBuildTotQuery(char* out, size_t outSize)
+{
+    return snprintf(out, outSize, "TOT?\n");
+}
+
 bool protocolParseTot(const char* line, uint32_t* remaining, bool* infinite)
 {
     if (!startsWith(line, "TOT ")) return false;
@@ -104,5 +128,32 @@ bool protocolParseTot(const char* line, uint32_t* remaining, bool* infinite)
     long val = strtol(p, &end, 10);
     if (end == p || val < 0) return false;
     if (remaining) *remaining = (uint32_t)val;
+    return true;
+}
+
+bool protocolParseTotCfg(const char* line, uint32_t* remaining, bool* infinite, uint32_t* configured)
+{
+    if (!startsWith(line, "TOT ")) return false;
+    const char* p = line + 4;
+    if (strncmp(p, "INF", 3) == 0) {
+        if (infinite) *infinite = true;
+        if (remaining) *remaining = 0;
+        p += 3;
+    } else {
+        if (infinite) *infinite = false;
+        char* end;
+        long val = strtol(p, &end, 10);
+        if (end == p || val < 0) return false;
+        if (remaining) *remaining = (uint32_t)val;
+        p = end;
+    }
+    while (*p == ' ') p++;
+    if (*p) {
+        char* end;
+        long val = strtol(p, &end, 10);
+        if (end != p && val >= 0 && configured) {
+            *configured = (uint32_t)val;
+        }
+    }
     return true;
 }

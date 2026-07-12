@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "tcp_server.h"
 #include <cstring>
 #include <cstdlib>
 #include <cctype>
@@ -189,11 +190,13 @@ ParsedCommand protocolParseLine(const char* line)
 int protocolBuildState(char* out, size_t outSize, uint8_t bitmap)
 {
     bitmap &= 0x0F;
-    return snprintf(out, outSize, "STATE %c%c%c%c\n",
+    return snprintf(out, outSize, "STATE %c%c%c%c %u %u\n",
                     (bitmap & 0x08) ? '1' : '0',
                     (bitmap & 0x04) ? '1' : '0',
                     (bitmap & 0x02) ? '1' : '0',
-                    (bitmap & 0x01) ? '1' : '0');
+                    (bitmap & 0x01) ? '1' : '0',
+                    totRemaining,
+                    totSetSeconds);
 }
 
 int protocolBuildOk(char* out, size_t outSize)
@@ -211,10 +214,10 @@ int protocolBuildError(char* out, size_t outSize, const char* errMsg)
     return snprintf(out, outSize, "ERR %s\n", errMsg ? errMsg : "UNKNOWN");
 }
 
-int protocolBuildTot(char* out, size_t outSize, uint32_t remaining, bool infinite)
+int protocolBuildTot(char* out, size_t outSize, uint32_t remaining, bool infinite, uint32_t configured)
 {
-    if (infinite || remaining == 0)
-        return snprintf(out, outSize, "TOT INF\n");
+    if (infinite)
+        return snprintf(out, outSize, "TOT INF %u\n", configured);
     else
-        return snprintf(out, outSize, "TOT %u\n", remaining);
+        return snprintf(out, outSize, "TOT %u %u\n", remaining, configured);
 }

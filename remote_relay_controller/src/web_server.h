@@ -3,3 +3,4 @@
 
 void webServerInit();
 void webServerStart();
+void webLog(const char* tag, const char* msg);

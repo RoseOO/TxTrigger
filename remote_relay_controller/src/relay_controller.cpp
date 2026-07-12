@@ -1,5 +1,6 @@
 #include "relay_controller.h"
 #include "config.h"
+#include "tcp_server.h"
 #include <Wire.h>
 
 uint8_t relayBitmap = 0x00;
@@ -13,6 +14,18 @@ bool relayInit()
 
     if (SERIAL_DEBUG) {
         Serial.printf("I²C initialised: SDA=%d, SCL=%d\n", I2C_SDA_PIN, I2C_SCL_PIN);
+
+        // Scan for I2C devices to help diagnose wiring
+        Serial.println("I²C scan:");
+        Wire.setTimeOut(100);
+        for (uint8_t addr = 1; addr < 127; addr++) {
+            Wire.beginTransmission(addr);
+            uint8_t result = Wire.endTransmission();
+            if (result == 0) {
+                Serial.printf("  Device found at 0x%02X\n", addr);
+            }
+        }
+        Serial.println("I²C scan complete.");
     }
 
     // Probe the MOD-IO to confirm it is present
@@ -78,6 +91,8 @@ bool applyRelayBitmap(uint8_t newBitmap)
     }
 
     relayBitmap = newBitmap;
+
+    tcpNotifyState();
 
     if (SERIAL_DEBUG) {
         Serial.printf("Relay bitmap applied: %c%c%c%c (R4 R3 R2 R1)\n",

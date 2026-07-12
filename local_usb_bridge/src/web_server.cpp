@@ -113,7 +113,7 @@ static const char HTML_HEAD[] PROGMEM = R"rawliteral(
   <button class="btn-off" onclick="resetLockout()" style="width:100%">Reset ESP32</button>
 </div>
 <div class="footer refresh">
-  <span id="uptime">--</span> &middot; <a href="javascript:location.reload()">Refresh</a>
+  <span id="uptime">--</span> &middot; <a href="javascript:location.reload()">Refresh</a> &middot; <a href="/wifi">WiFi Setup</a>
 </div>
 <script>
 function state(){
@@ -308,6 +308,101 @@ void webServerInit()
         }
         if (html.length() == 0) html = "<div>No commands yet</div>";
         request->send(200, "text/html", html);
+    });
+
+    // WiFi config page
+    server.on("/wifi", HTTP_GET, [](AsyncWebServerRequest* request) {
+        char ssid[33] = {0}, pass[65] = {0};
+        networkLoadWiFi(ssid, sizeof(ssid), pass, sizeof(pass));
+
+        NetStateLocal st = networkGetWiFiState();
+        String stateStr = (st == NETL_WIFI) ? "WiFi Connected" : "AP Mode (Config)";
+        String apInfo;
+        IPAddress ip = (st == NETL_WIFI) ? WiFi.localIP() : WiFi.softAPIP();
+        if (st == NETL_WIFI) {
+            apInfo = "<p style='color:#8b949e;font-size:.85em;margin:12px 0'>IP: " + ip.toString() + "</p>";
+        } else {
+            const char* apName = networkGetAPSSID();
+            bool isMesh = (strstr(apName, "Mesh") != nullptr);
+            apInfo = "<div style='background:#1a2a3a;padding:10px;border-radius:6px;margin:12px 0'>"
+                "<p style='color:#58a6ff;font-weight:bold'>AP: " + String(apName) + "</p>"
+                "<p style='color:#8b949e;font-size:.85em'>Password: " + String(isMesh ? "sdrmesh1" : "sdlocal1") + "</p>"
+                "<p style='color:#8b949e;font-size:.85em'>IP: " + ip.toString() + "</p>"
+                "</div>";
+        }
+
+        String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Network Setup</title><style>"
+            "*{box-sizing:border-box;margin:0;padding:0}"
+            "body{font-family:system-ui,sans-serif;background:#0d1117;color:#c9d1d9;display:flex;flex-direction:column;align-items:center;padding:20px;min-height:100vh}"
+            ".card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px;margin:12px 0;width:100%;max-width:400px}"
+            "h1{color:#58a6ff;font-size:1.1em;margin-bottom:8px}"
+            "h2{color:#8b949e;font-size:.9em;margin-bottom:16px}"
+            "label{display:block;color:#8b949e;margin:12px 0 4px;font-size:.85em}"
+            "input{width:100%;padding:8px 10px;border-radius:6px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9}"
+            ".btn{display:block;width:100%;padding:10px;margin-top:12px;border-radius:6px;border:0;font-weight:bold;cursor:pointer;text-align:center;text-decoration:none}"
+            ".btn-save{background:#238636;color:#fff}"
+            ".btn-mesh{background:#d29922;color:#000}"
+            ".btn-join{background:#1a5fb4;color:#fff}"
+            ".sep{border-top:1px solid #30363d;margin:16px 0}"
+            "a{color:#58a6ff}"
+            "</style></head><body><div class='card'>"
+            "<h1>SDR Bridge - Network</h1>"
+            "<p>Status: <span style='font-weight:bold;color:#3fb950'>" + stateStr + "</span></p>"
+            + apInfo
+            + "<div class='sep'></div>"
+            + "<h2>Connect to WiFi Network</h2>"
+            + "<form action='/api/wifi' method='POST'>"
+            "<label>SSID</label><input name='ssid' value='" + String(ssid) + "' placeholder='Network name' required>"
+            "<label>Password</label><input name='pass' type='password' value='" + String(pass) + "' placeholder='Leave blank for open network'>"
+            "<button class='btn btn-save' type='submit'>Save & Connect</button>"
+            "</form>"
+            + "<div class='sep'></div>"
+            + "<h2>Mesh Mode</h2>"
+            "<p style='font-size:.8em;color:#8b949e;margin-bottom:8px'>Direct connection to the remote controller.</p>"
+            "<a href='/api/mesh' class='btn btn-mesh'>Start Mesh (Host SDR-Mesh)</a>"
+            "<p style='font-size:.75em;color:#8b949e;margin:8px 0'>Hosts network for remote to join.</p>"
+            "<a href='/api/meshjoin' class='btn btn-join' style='margin-top:4px'>Join Mesh (Connect to SDR-Mesh)</a>"
+            "<p style='font-size:.75em;color:#8b949e;margin:8px 0'>Connects to mesh hosted by remote.</p>"
+            "<div class='sep'></div>"
+            "<a href='/' style='color:#8b949e;font-size:.85em'>&larr; Back to Control</a>"
+            "</div></body></html>";
+        request->send(200, "text/html", html);
+    });
+
+    server.on("/api/wifi", HTTP_POST, [](AsyncWebServerRequest* request) {
+        String ssid, pass;
+        if (request->hasParam("ssid", true)) ssid = request->getParam("ssid", true)->value();
+        if (request->hasParam("pass", true)) pass = request->getParam("pass", true)->value();
+        if (ssid.length() == 0) {
+            request->send(400, "text/plain", "SSID required");
+            return;
+        }
+        networkSaveWiFi(ssid.c_str(), pass.c_str());
+        request->send(200, "text/html",
+            "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta http-equiv='refresh' content='3;url=/wifi'></head>"
+            "<body style='font-family:system-ui,sans-serif;background:#0d1117;color:#c9d1d9;display:flex;align-items:center;justify-content:center;height:100vh'>"
+            "<div style='text-align:center'><p>WiFi saved. Restarting...</p></div>"
+            "</body></html>");
+    });
+
+    // Mesh mode
+    server.on("/api/mesh", HTTP_GET, [](AsyncWebServerRequest* request) {
+        networkStartMesh();
+        request->send(200, "text/html",
+            "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta http-equiv='refresh' content='5;url=/wifi'></head>"
+            "<body style='font-family:system-ui,sans-serif;background:#0d1117;color:#c9d1d9;display:flex;align-items:center;justify-content:center;height:100vh'>"
+            "<div style='text-align:center'><p style='color:#3fb950;font-weight:bold'>Mesh Started</p><p>SSID: SDR-Mesh</p><p>Password: sdrmesh1</p><p style='color:#8b949e;font-size:.85em;margin-top:12px'>Connect the other device to this network.</p></div>"
+            "</body></html>");
+    });
+
+    // Join mesh
+    server.on("/api/meshjoin", HTTP_GET, [](AsyncWebServerRequest* request) {
+        networkJoinMesh();
+        request->send(200, "text/html",
+            "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta http-equiv='refresh' content='3;url=/wifi'></head>"
+            "<body style='font-family:system-ui,sans-serif;background:#0d1117;color:#c9d1d9;display:flex;align-items:center;justify-content:center;height:100vh'>"
+            "<div style='text-align:center'><p style='color:#3fb950;font-weight:bold'>Joining Mesh</p><p>Connecting to SDR-Mesh with password sdrmesh1.</p><p style='color:#8b949e;font-size:.85em;margin-top:12px'>Restarting...</p></div>"
+            "</body></html>");
     });
 
     // Not found handler

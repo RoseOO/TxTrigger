@@ -6,6 +6,8 @@
 #include <WiFi.h>
 #include <WiFiClient.h>
 #include <ESPmDNS.h>
+#include <DNSServer.h>
+#include <Preferences.h>
 #include <Adafruit_NeoPixel.h>
 
 // ── Public state ───────────────────────────────────────────────────────
@@ -87,26 +89,106 @@ void networkSendTot(uint32_t seconds)
 
 // ── Wi-Fi connection ───────────────────────────────────────────────────
 
+static NetStateLocal wifiState = NETL_OFF;
+static DNSServer dnsServer;
+static char apSSID[32] = "SDR-Local";
+static char apPass[32] = "sdlocal1";
+static const char MESH_SSID[] = "SDR-Mesh";
+static const char MESH_PASS[] = "sdrmesh1";
+
+NetStateLocal networkGetWiFiState() { return wifiState; }
+const char* networkGetAPSSID() { return apSSID; }
+
+void networkSaveWiFi(const char* ssid, const char* pass)
+{
+    Preferences prefs;
+    prefs.begin("sdrbridge", false);
+    prefs.putString("wifi_ssid", ssid);
+    prefs.putString("wifi_pass", pass);
+    prefs.end();
+    if (SERIAL_DEBUG) Serial.printf("WiFi saved: %s\n", ssid);
+    delay(100);
+    ESP.restart();
+}
+
+bool networkLoadWiFi(char* ssid, size_t ssidLen, char* pass, size_t passLen)
+{
+    Preferences prefs;
+    prefs.begin("sdrbridge", true);
+    String s = prefs.getString("wifi_ssid", "");
+    String p = prefs.getString("wifi_pass", "");
+    prefs.end();
+    if (s.length() == 0) return false;
+    strncpy(ssid, s.c_str(), ssidLen - 1);
+    strncpy(pass, p.c_str(), passLen - 1);
+    return true;
+}
+
 static bool connectWiFi()
 {
-    if (SERIAL_DEBUG) Serial.println("Connecting to Wi-Fi...");
+    char ssid[33] = {0};
+    char pass[65] = {0};
+    if (networkLoadWiFi(ssid, sizeof(ssid), pass, sizeof(pass))) {
+        if (SERIAL_DEBUG) Serial.printf("Connecting to saved WiFi: %s\n", ssid);
+    } else {
+        strncpy(ssid, WIFI_SSID, sizeof(ssid) - 1);
+        strncpy(pass, WIFI_PASSWORD, sizeof(pass) - 1);
+        if (SERIAL_DEBUG) Serial.printf("Connecting to default WiFi: %s\n", ssid);
+    }
+
     WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.begin(ssid, pass);
 
     uint32_t start = millis();
     while (WiFi.status() != WL_CONNECTED) {
-        if (millis() - start > 30000) {
+        if (millis() - start > 15000) {
             if (SERIAL_DEBUG) Serial.println("Wi-Fi connection timed out");
             return false;
         }
         delay(500);
     }
 
+    wifiState = NETL_WIFI;
     if (SERIAL_DEBUG) {
         Serial.print("Wi-Fi connected. IP: ");
         Serial.println(WiFi.localIP());
     }
     return true;
+}
+
+static void startAPMode()
+{
+    if (SERIAL_DEBUG) Serial.printf("Starting config AP '%s'...\n", apSSID);
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(apSSID, apPass, 1, 0, 1);
+    dnsServer.start(53, "*", WiFi.softAPIP());
+    wifiState = NETL_AP;
+    if (SERIAL_DEBUG) {
+        Serial.printf("AP '%s' started. IP: %s\n",
+                      apSSID, WiFi.softAPIP().toString().c_str());
+    }
+}
+
+void networkStartMesh()
+{
+    strcpy(apSSID, MESH_SSID);
+    strcpy(apPass, MESH_PASS);
+    WiFi.disconnect(true);
+    delay(200);
+    startAPMode();
+}
+
+void networkJoinMesh()
+{
+    Preferences prefs;
+    prefs.begin("sdrbridge", false);
+    prefs.putString("wifi_ssid", MESH_SSID);
+    prefs.putString("wifi_pass", MESH_PASS);
+    prefs.putString("remote_ip", "192.168.4.1");
+    prefs.end();
+    if (SERIAL_DEBUG) Serial.printf("Joining mesh '%s', restarting...\n", MESH_SSID);
+    delay(100);
+    ESP.restart();
 }
 
 // ── mDNS discovery ─────────────────────────────────────────────────────
@@ -148,18 +230,31 @@ static bool discoverRemote()
 
 static bool connectToRemote()
 {
+    IPAddress targetIP = REMOTE_IP;
+
+    Preferences prefs;
+    prefs.begin("sdrbridge", true);
+    String saved = prefs.getString("remote_ip", "");
+    if (saved.length() > 0) {
+        IPAddress parsed;
+        if (parsed.fromString(saved)) {
+            targetIP = parsed;
+        }
+    }
+    prefs.end();
+
     if (!USE_MDNS_DISCOVERY) {
         snprintf(remoteAddrStr, sizeof(remoteAddrStr), "%s:%u",
-                 REMOTE_IP.toString().c_str(), REMOTE_PORT);
+                 targetIP.toString().c_str(), REMOTE_PORT);
         remotePort = REMOTE_PORT;
     }
 
     if (SERIAL_DEBUG) {
         Serial.printf("Connecting to remote at %s:%u\n",
-                      REMOTE_IP.toString().c_str(), remotePort);
+                      targetIP.toString().c_str(), remotePort);
     }
 
-    if (!tcpClient.connect(REMOTE_IP, remotePort)) {
+    if (!tcpClient.connect(targetIP, remotePort)) {
         if (SERIAL_DEBUG) Serial.println("TCP connection failed");
         return false;
     }
@@ -180,12 +275,18 @@ static bool connectToRemote()
     char resp[MAX_RESPONSE_LENGTH + 1];
     int len = protocolBuildAll(cmd, sizeof(cmd), 0);
     sendLine(cmd, len);
+    readLine(resp, sizeof(resp), 500); // drain ALL response
 
-    // Sync TOT with remote: send our default, then read actual state back
-    len = protocolBuildTot(cmd, sizeof(cmd), TOT_SECONDS);
+    // Query remote TOT so local UI matches what remote is configured with
+    len = protocolBuildTotQuery(cmd, sizeof(cmd));
     sendLine(cmd, len);
     if (readLine(resp, sizeof(resp), 1000)) {
-        protocolParseTot(resp, &totRemaining, &totInfinite);
+        uint32_t configured = 0;
+        if (protocolParseTotCfg(resp, &totRemaining, &totInfinite, &configured)) {
+            if (configured > 0 || totInfinite) {
+                totSetSecs = configured;
+            }
+        }
     }
 
     if (SERIAL_DEBUG) Serial.println("Remote handshake successful");
@@ -275,43 +376,43 @@ static bool readLine(char* buf, size_t bufSize, uint32_t timeoutMs)
 static void processQueue()
 {
     RelayEvent ev;
-    while (xQueueReceive(eventQueue, &ev, 0) == pdTRUE) {
-        char cmd[MAX_COMMAND_LENGTH + 1];
-        int len = 0;
+    bool changed = false;
 
+    // Drain all queued events, accumulating the desired bitmap
+    while (xQueueReceive(eventQueue, &ev, 0) == pdTRUE) {
+        changed = true;
         if (ev.type == EVENT_ALL) {
             desiredRelayBitmap = ev.state ? 0x0F : 0x00;
-            len = protocolBuildBitmap(cmd, sizeof(cmd), desiredRelayBitmap);
         } else {
-            // Update desired bitmap
-            if (ev.state) {
-                desiredRelayBitmap |=  (1 << (ev.relay - 1));
-            } else {
-                desiredRelayBitmap &= ~(1 << (ev.relay - 1));
+            if (ev.state) desiredRelayBitmap |=  (1 << (ev.relay - 1));
+            else          desiredRelayBitmap &= ~(1 << (ev.relay - 1));
+        }
+    }
+
+    if (!changed) return;
+
+    char cmd[MAX_COMMAND_LENGTH + 1];
+    int len = protocolBuildBitmap(cmd, sizeof(cmd), desiredRelayBitmap);
+
+    if (SERIAL_DEBUG) {
+        Serial.printf("Sending: %s", cmd);
+    }
+
+    sendLine(cmd, len);
+
+    // Read response
+    char resp[MAX_RESPONSE_LENGTH + 1];
+    if (readLine(resp, sizeof(resp), 1000)) {
+        webServerLogRemoteResponse(resp);
+        if (protocolParseState(resp, &confirmedRelayBitmap)) {
+            if (SERIAL_DEBUG) {
+                Serial.printf("Remote state confirmed: %s", resp);
             }
-            len = protocolBuildBitmap(cmd, sizeof(cmd), desiredRelayBitmap);
-        }
-
-        if (SERIAL_DEBUG) {
-            Serial.printf("Sending: %s", cmd);
-        }
-
-        sendLine(cmd, len);
-
-        // Read response
-        char resp[MAX_RESPONSE_LENGTH + 1];
-        if (readLine(resp, sizeof(resp), 1000)) {
-            webServerLogRemoteResponse(resp);
-            if (protocolParseState(resp, &confirmedRelayBitmap)) {
-                if (SERIAL_DEBUG) {
-                    Serial.printf("Remote state confirmed: %s", resp);
-                }
-            } else if (protocolParseTot(resp, &totRemaining, &totInfinite)) {
-                // TOT response from remote
-            } else if (protocolIsError(resp)) {
-                if (SERIAL_DEBUG) {
-                    Serial.printf("Remote error: %s", resp);
-                }
+        } else if (protocolParseTotCfg(resp, &totRemaining, &totInfinite, &totSetSecs)) {
+            // TOT response from remote
+        } else if (protocolIsError(resp)) {
+            if (SERIAL_DEBUG) {
+                Serial.printf("Remote error: %s", resp);
             }
         }
     }
@@ -334,7 +435,10 @@ static void checkHeartbeat()
             while (millis() - readStart < 300) {
                 if (readLine(resp, sizeof(resp), 50)) {
                     readStart = millis();
-                    if (protocolParseTot(resp, &totRemaining, &totInfinite)) {
+                    if (protocolParseStateEx(resp, &confirmedRelayBitmap, nullptr, &totSetSecs)) {
+                        if (SERIAL_DEBUG) Serial.printf("State push: %s", resp);
+                        totInfinite = (totSetSecs == 0);
+                    } else if (protocolParseTotCfg(resp, &totRemaining, &totInfinite, &totSetSecs)) {
                         if (SERIAL_DEBUG) Serial.printf("TOT: %s", resp);
                     }
                 }
@@ -343,15 +447,15 @@ static void checkHeartbeat()
             len = protocolBuildStateQuery(cmd, sizeof(cmd));
             if (sendLine(cmd, len)) {
                 if (readLine(resp, sizeof(resp), 500)) {
-                        if (protocolParseState(resp, &confirmedRelayBitmap)) {
+                    uint32_t remoteTotSet = 0;
+                    if (protocolParseStateEx(resp, &confirmedRelayBitmap,
+                                            nullptr, &remoteTotSet)) {
                         if (desiredRelayBitmap != confirmedRelayBitmap) {
                             desiredRelayBitmap = confirmedRelayBitmap;
                             if (SERIAL_DEBUG) Serial.printf("Synced: %s", resp);
                         }
-                        if (confirmedRelayBitmap && totSetSecs > 0 && totRemaining == 0) {
-                            totRemaining = totSetSecs;
-                            totInfinite = false;
-                        }
+                        if (remoteTotSet > 0) totSetSecs = remoteTotSet;
+                        totInfinite = (totSetSecs == 0);
                     }
                 }
             }
@@ -497,29 +601,30 @@ void networkTask(void* pvParameters)
 
     // Connect Wi-Fi
     if (!connectWiFi()) {
-        if (SERIAL_DEBUG) Serial.println("FATAL: Wi-Fi connection failed");
-        vTaskDelete(nullptr);
-        return;
-    }
-    networkReady = true;
+        if (SERIAL_DEBUG) Serial.println("WiFi failed, starting AP mode...");
+        startAPMode();
+        networkReady = true; // web UI is accessible via AP
+    } else {
+        networkReady = true;
 
-    // Start mDNS for discovery
-    if (USE_MDNS_DISCOVERY) {
-        if (!MDNS.begin("sdrbridge-local")) {
-            if (SERIAL_DEBUG) Serial.println("mDNS responder start failed");
-        }
-    }
-
-    // Try mDNS discovery; fall back to configured IP
-    if (USE_MDNS_DISCOVERY) {
-        if (!discoverRemote()) {
-            if (SERIAL_DEBUG) {
-                Serial.printf("mDNS discovery failed, using configured IP: %s\n",
-                              REMOTE_IP.toString().c_str());
+        // Start mDNS for discovery
+        if (USE_MDNS_DISCOVERY) {
+            if (!MDNS.begin("sdrbridge-local")) {
+                if (SERIAL_DEBUG) Serial.println("mDNS responder start failed");
             }
-            snprintf(remoteAddrStr, sizeof(remoteAddrStr), "%s:%u",
-                     REMOTE_IP.toString().c_str(), REMOTE_PORT);
-            remotePort = REMOTE_PORT;
+        }
+
+        // Try mDNS discovery; fall back to configured IP
+        if (USE_MDNS_DISCOVERY) {
+            if (!discoverRemote()) {
+                if (SERIAL_DEBUG) {
+                    Serial.printf("mDNS discovery failed, using configured IP: %s\n",
+                                  REMOTE_IP.toString().c_str());
+                }
+                snprintf(remoteAddrStr, sizeof(remoteAddrStr), "%s:%u",
+                         REMOTE_IP.toString().c_str(), REMOTE_PORT);
+                remotePort = REMOTE_PORT;
+            }
         }
     }
 
@@ -528,37 +633,35 @@ void networkTask(void* pvParameters)
     lastReconnectMs = 0;   // force immediate connect attempt
 
     while (true) {
-        updateLed();
-
-        if (!tcpConnected) {
-            // Wait for reconnect interval
-            if (millis() - lastReconnectMs >= RECONNECT_INTERVAL_MS) {
-                lastReconnectMs = millis();
-
-                // Re-run mDNS discovery on each reconnect attempt
-                if (USE_MDNS_DISCOVERY) {
-                    discoverRemote();
-                }
-
-                if (connectToRemote()) {
-                    if (SERIAL_DEBUG) Serial.println("Connected to remote");
-                    lastHeartbeatMs = millis();
-
-                    // On fresh connection, drain stale events from the queue
-                    // (they may reference an old desired state)
-                    RelayEvent discard;
-                    while (xQueueReceive(eventQueue, &discard, 0) == pdTRUE) { }
-                }
-            }
+        if (wifiState == NETL_AP) {
+            dnsServer.processNextRequest();
         } else {
-            // Connected: process commands and heartbeat
-            processQueue();
-            checkHeartbeat();
+            updateLed();
 
-            // Check if connection is still alive
-            if (!tcpClient.connected()) {
-                if (SERIAL_DEBUG) Serial.println("TCP connection lost");
-                disconnectRemote();
+            if (!tcpConnected) {
+                if (millis() - lastReconnectMs >= RECONNECT_INTERVAL_MS) {
+                    lastReconnectMs = millis();
+
+                    if (USE_MDNS_DISCOVERY) {
+                        discoverRemote();
+                    }
+
+                    if (connectToRemote()) {
+                        if (SERIAL_DEBUG) Serial.println("Connected to remote");
+                        lastHeartbeatMs = millis();
+
+                        RelayEvent discard;
+                        while (xQueueReceive(eventQueue, &discard, 0) == pdTRUE) { }
+                    }
+                }
+            } else {
+                processQueue();
+                checkHeartbeat();
+
+                if (!tcpClient.connected()) {
+                    if (SERIAL_DEBUG) Serial.println("TCP connection lost");
+                    disconnectRemote();
+                }
             }
         }
 

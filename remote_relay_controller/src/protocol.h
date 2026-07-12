@@ -66,5 +66,5 @@ int protocolBuildPong(char* out, size_t outSize);
 // Build "ERR <message>\n"
 int protocolBuildError(char* out, size_t outSize, const char* errMsg);
 
-// Build "TOT <remaining>\n" or "TOT INF\n"
-int protocolBuildTot(char* out, size_t outSize, uint32_t remaining, bool infinite);
+// Build "TOT <remaining> <configured>\n" or "TOT INF <configured>\n"
+int protocolBuildTot(char* out, size_t outSize, uint32_t remaining, bool infinite, uint32_t configured);

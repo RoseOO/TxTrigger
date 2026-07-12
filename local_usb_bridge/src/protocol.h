@@ -59,8 +59,14 @@ int protocolBuildStateQuery(char* out, size_t outSize);
 // Build "TOT <seconds>\n" or "TOT INF\n"
 int protocolBuildTot(char* out, size_t outSize, uint32_t seconds);
 
+// Build "TOT?\n"
+int protocolBuildTotQuery(char* out, size_t outSize);
+
 // Parse "TOT <remaining>\n" or "TOT INF\n"
 bool protocolParseTot(const char* line, uint32_t* remaining, bool* infinite);
+
+// Parse "TOT <remaining> <configured>\n" or "TOT INF <configured>\n"
+bool protocolParseTotCfg(const char* line, uint32_t* remaining, bool* infinite, uint32_t* configured);
 
 // ── Parse response strings ─────────────────────────────────────────────
 
@@ -69,8 +75,10 @@ bool protocolIsOk(const char* line);
 
 // Returns true if the line starts with "STATE "
 // If stateOut is not null and the parse succeeds, *stateOut receives the four-bit bitmap
-// The STATE string format is: "STATE XXXX"  where XXXX is R4 R3 R2 R1
+// The STATE string format is: "STATE XXXX" or "STATE XXXX <totRemaining> <totSet>"
+// Optional totRemainingOut and totSetOut receive TOT values if present
 bool protocolParseState(const char* line, uint8_t* stateOut);
+bool protocolParseStateEx(const char* line, uint8_t* stateOut, uint32_t* totRemainingOut, uint32_t* totSetOut);
 
 // Returns true if the line starts with "PONG"
 bool protocolIsPong(const char* line);
